@@ -1,24 +1,30 @@
 # Live project state
 
 **Package version:** 0.1.0 (implementation)
-**Active phase:** P01 — Identity and governance (in development on branch `p01-governance`)
-**Status:** P00 APPROVED — baseline on `main`; P01 in progress
+**Active phase:** P01 — Identity and governance (READY_FOR_REVIEW on branch `p01-governance`)
+**Status:** P00 APPROVED (baseline on `main` = 75b6247, published on GitHub); P01 awaiting owner review
 **Last approved phase:** P00 (approved by Ayman, owner, 2026-12-22 — see PROGRESS.json)
-**Last verified code commit:** 35b14d5 (P00 baseline; verify: `python scripts/verify_phase.py P00`, 42/42 tests)
-**Next:** P01 implementation → phase report → owner approval before P02
+**P01 verification:** `python scripts/verify_phase.py P01` → exit 0, 7/7 steps, **130 tests passed**, acceptance 35/35 PASS
+**Next:** owner reviews P01 report → approval → merge `p01-governance` into `main` → P02 (farm digital twin)
 
 ## Repository & delivery protocol
 
 Authoritative application repository: https://github.com/mayakilzy/Craft-PrairieOps-AI.git
-(`main` = approved baseline; each phase develops on `pNN-…` branch, merges only after owner
-approval). Evidence lives in https://github.com/mayakilzy/repo-info under
-`Craft-PrairieOps-AI/<PNN>/`. Full protocol in AGENTS.md.
+(`main` = approved baseline = P00 at 75b6247, verified by fresh clone 2026-12-22; each phase
+develops on a `pNN-…` branch and merges only after owner approval). Evidence lives in
+https://github.com/mayakilzy/repo-info under `Craft-PrairieOps-AI/<PNN>/`. Full protocol in
+AGENTS.md.
 
 ## Current artifact / code
 
-Implementation workspace (this repository): FastAPI backend + Alembic + SQLite demo DB,
-React/Vite/TS shell, 42 passing tests, phase verification command, master-plan preserved
-under `master-plan/`. The GitHub specification package was not modified.
+Implementation workspace: FastAPI backend + Alembic + SQLite demo DB, React/Vite/TS shell
+with sign-in and governance UI. P01 adds: server-side session auth (scrypt, HttpOnly cookie,
+CSRF double-submit, expiry/logout), role/permission matrix, tenant-scoped farm endpoints
+with proven cross-tenant deny, consent lifecycle (create/list/revoke/received, sanitized
+scoped projection, expiry via demo clock, version conflicts, idempotency keys), team
+management (org-type roles, no self-promotion), org-scoped audit trail, PENDING data
+requests, and demo isolation (persona login + demo routes disabled outside demo mode).
+130 passing tests (25 unit, 86 integration, 19 UI). Master plan preserved unchanged.
 
 ## Decisions in force
 
@@ -26,24 +32,31 @@ under `master-plan/`. The GitHub specification package was not modified.
 - SQLite for the isolated dev/demo datastore via SQLAlchemy/Alembic (no PostgreSQL in the
   implementation environment); PostgreSQL/PostGIS remains the deployment path — see
   docs/decisions/2026-12-22_sqlite-dev-datastore.md.
-- GeoJSON stored as text in P00; spatial validation/query is P02 work.
-- Demo persona selector is explicitly non-production until P01 (no authentication in P00).
+- GeoJSON stored as text; spatial validation/query is P02 work.
+- Auth for the demo scope: local scrypt credentials + server-side sessions (no external
+  identity provider; a configured IdP remains the production path). Demo personas are
+  SYNTHETIC and cannot sign in outside demo mode.
+- All time decisions (session expiry, consent expiry) go through the injectable clock;
+  the demo clock endpoint is demo-mode-only test tooling.
 - Demo reset confined to DEMO_MODE + demo-seeded databases (tested refusal paths).
 - Pinned dependencies; ruff/ESLint/tsc checks; no-network tests.
 
 ## Latest validation
 
-- `python scripts/verify_phase.py P00` → exit 0, 6/6 steps, **42 tests passed** (29
-  unit+integration, 13 UI smoke at desktop+mobile), ruff/eslint/tsc/vite clean.
-- Controlled failing test → verify exit 1; restored → exit 0 (P00-T05).
-- `bash scripts/acceptance_p00.sh` → ALL PASS (T01–T03, T06), output saved at
-  docs/reports/assets_p00/acceptance_output.txt.
-- Evidence: docs/reports/P00_2026-12-22.md, screenshots in docs/reports/assets_p00/.
+- `python scripts/verify_phase.py P01` → exit 0, 7/7 steps (backend lint/format,
+  web typecheck/lint/build, tests, acceptance), **130 tests passed**.
+- `bash scripts/acceptance_p01.sh` → 35/35 PASS against a live server (T01–T06),
+  output saved at docs/reports/assets_p01/acceptance_output.txt.
+- P00 regression stays green (same suite is cumulative; ready revision now p01_0002).
+- Evidence: docs/reports/P01_2026-12-22.md, screenshots in docs/reports/assets_p01/.
 
-## Known blockers
+## Known blockers / honest limits
 
-None for the demo phases. No field data, live OEM access, production agronomy
-calibration or partners assumed (unchanged from the master plan).
+- No rate limiting on login in the demo (documented; production path would add it).
+- Team role changes are possible via API and the governance UI select; disabling
+  membership blocks sign-in (by design, tested).
+- Audit events do not include a retention policy yet (P09+ scope).
+- No field data, live OEM access, production agronomy calibration or partners assumed.
 
 ## Navigation
 

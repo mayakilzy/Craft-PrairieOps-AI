@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     # It must be false outside the isolated demo environment (P00-T06).
     demo_mode: bool = True
 
+    # Session lifetime for cookie authentication (P01). 8 hours default.
+    session_ttl_minutes: int = 480
+
     database_url: str = "sqlite:///./data/prairieops.db"
 
     host: str = "127.0.0.1"

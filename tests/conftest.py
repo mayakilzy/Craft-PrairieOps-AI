@@ -64,6 +64,16 @@ def make_client(database_url: str, **settings_overrides) -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
+def login(client: TestClient, ref: str, password: str | None = None) -> dict:
+    """Sign in a seeded demo persona; return the CSRF header for mutations."""
+    payload = {"ref": ref, "password": password or f"demo-{ref}"}
+    res = client.post("/api/v1/auth/login", json=payload)
+    assert res.status_code == 200, f"login {ref} failed: {res.text[:300]}"
+    token = client.cookies.get("prairieops_csrf")
+    assert token, "login must set the CSRF cookie"
+    return {"X-CSRF-Token": token}
+
+
 @pytest.fixture
 def client(migrated_db) -> TestClient:
     """API client against a migrated, unseeded database."""

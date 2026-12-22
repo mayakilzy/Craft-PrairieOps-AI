@@ -1,0 +1,306 @@
+"""P01-T03/T04/T05: the consent lifecycle — grant, scope, expiry, revoke, versions.
+
+The consented data view is the only path by which a provider sees farm
+data, and it exposes the minimum sanitized projection, never the raw twin.
+"""
+
+import pytest
+from conftest import login, make_client
+
+
+@pytest.fixture
+def farm_a(seeded_client):
+    login(seeded_client, "U_FARM_A_OWNER")
+    return seeded_client
+
+
+@pytest.fixture
+def farm_a_headers(farm_a):
+    return login(farm_a, "U_FARM_A_OWNER")
+
+
+def _grant_body(**overrides):
+    body = {
+        "purpose": "SERVICE",
+        "recipient_org_ref": "IND_A",
+        "field_refs": ["F1"],
+        "categories": ["request_summary"],
+        "expires_at": "2027-06-01T00:00:00+00:00",
+    }
+    body.update(overrides)
+    return body
+
+
+def _create(farm_a, farm_a_headers, idempotency_key=None, **overrides):
+    headers = dict(farm_a_headers)
+    if idempotency_key:
+        headers["Idempotency-Key"] = idempotency_key
+    return farm_a.post(
+        "/api/v1/governance/consent",
+        json=_grant_body(**overrides),
+        headers=headers,
+    )
+
+
+def _provider_client(farm_a, ref="U_IND_A_DISPATCH"):
+    client = make_client(farm_a.app.state.settings.database_url)
+    login(client, ref)
+    return client
+
+
+class TestCreateGrant:
+    def test_owner_creates_scoped_service_grant(self, farm_a, farm_a_headers):
+        res = _create(farm_a, farm_a_headers)
+        assert res.status_code == 200, res.text[:300]
+        body = res.json()
+        assert body["purpose"] == "SERVICE"
+        assert body["recipient_org"]["ref"] == "IND_A"
+        assert body["data_scope"]["field_refs"] == ["F1"]
+        assert body["state_version"] == 1
+        assert body["status"] == "ACTIVE"
+
+    def test_service_grant_requires_recipient(self, farm_a, farm_a_headers):
+        res = _create(farm_a, farm_a_headers, recipient_org_ref=None)
+        assert res.status_code == 422
+
+    def test_aggregate_and_training_are_separate_purposes(self, farm_a, farm_a_headers):
+        res = _create(
+            farm_a,
+            farm_a_headers,
+            purpose="REGIONAL_AGG",
+            recipient_org_ref=None,
+            expires_at=None,
+        )
+        assert res.status_code == 200
+        assert res.json()["purpose"] == "REGIONAL_AGG"
+        assert res.json()["recipient_org"] is None
+
+        res = _create(
+            farm_a,
+            farm_a_headers,
+            purpose="TRAINING",
+            recipient_org_ref=None,
+            expires_at=None,
+        )
+        assert res.status_code == 200
+        assert res.json()["purpose"] == "TRAINING"
+
+    def test_cannot_share_fields_you_do_not_own(self, farm_a, farm_a_headers):
+        res = _create(farm_a, farm_a_headers, field_refs=["FB1"])
+        assert res.status_code == 422
+        assert "unknown_refs" in res.json()["error"]["details"]
+
+    def test_unknown_recipient_is_generic_404(self, farm_a, farm_a_headers):
+        res = _create(farm_a, farm_a_headers, recipient_org_ref="IND_NOPE")
+        assert res.status_code == 404
+        assert res.json()["error"]["code"] == "not_found"
+
+    def test_expiry_must_be_future(self, farm_a, farm_a_headers):
+        res = _create(farm_a, farm_a_headers, expires_at="2020-01-01T00:00:00+00:00")
+        assert res.status_code == 422
+
+    def test_manager_role_may_also_grant(self, seeded_client):
+        headers = login(seeded_client, "U_FARM_A_MANAGER")
+        res = seeded_client.post("/api/v1/governance/consent", json=_grant_body(), headers=headers)
+        assert res.status_code == 200
+
+    def test_operator_role_may_not_grant(self, seeded_client):
+        headers = login(seeded_client, "U_FARM_A_OPERATOR")
+        res = seeded_client.post("/api/v1/governance/consent", json=_grant_body(), headers=headers)
+        assert res.status_code == 403
+
+    def test_create_is_idempotent_by_key(self, farm_a, farm_a_headers):
+        """T06-style: retrying with the same key returns the original grant."""
+        first = _create(farm_a, farm_a_headers, idempotency_key="grant-once")
+        assert first.status_code == 200
+        again = _create(farm_a, farm_a_headers, idempotency_key="grant-once")
+        assert again.status_code == 200
+        assert first.json()["id"] == again.json()["id"]
+        # And the own-org list contains exactly one such grant:
+        grants = farm_a.get("/api/v1/governance/consent").json()["items"]
+        assert len([g for g in grants if g["purpose"] == "SERVICE"]) == 1
+
+
+class TestConsentedDataView:
+    def _grant_and_provider(self, farm_a, farm_a_headers, **overrides):
+        res = _create(farm_a, farm_a_headers, **overrides)
+        assert res.status_code == 200, res.text[:300]
+        return res.json()["id"]
+
+    def test_recipient_sees_sanitized_projection_only(self, farm_a, farm_a_headers):
+        grant_id = self._grant_and_provider(farm_a, farm_a_headers)
+        provider = _provider_client(farm_a)
+        res = provider.get(f"/api/v1/governance/consent/{grant_id}/data")
+        assert res.status_code == 200, res.text[:300]
+        body = res.json()
+        assert [i["field_ref"] for i in body["items"]] == ["F1"]
+        item = body["items"][0]
+        # Minimum fields only — never geometry or owner details:
+        assert set(item) == {"field_ref", "name", "crop", "declared_area_ac"}
+        assert "geometry" not in item
+
+    def test_ungranted_field_never_appears(self, farm_a, farm_a_headers):
+        """T03: a grant for F1 does not expose F2 through the same view."""
+        grant_id = self._grant_and_provider(farm_a, farm_a_headers)
+        provider = _provider_client(farm_a)
+        body = provider.get(f"/api/v1/governance/consent/{grant_id}/data").json()
+        refs = [i["field_ref"] for i in body["items"]]
+        assert refs == ["F1"]
+
+    def test_other_provider_is_denied(self, farm_a, farm_a_headers):
+        """T03: IND_B is not the recipient of FARM_A's grant to IND_A."""
+        grant_id = self._grant_and_provider(farm_a, farm_a_headers)
+        other = make_client(farm_a.app.state.settings.database_url)
+        login(other, "U_IND_B_ADMIN")
+        res = other.get(f"/api/v1/governance/consent/{grant_id}/data")
+        assert res.status_code == 403
+        assert "items" not in res.json()
+
+    def test_purpose_must_be_service_for_recipient_view(self, farm_a, farm_a_headers):
+        """T03: regional-aggregation and training grants authorize no service view."""
+        grant_id = self._grant_and_provider(
+            farm_a, farm_a_headers, purpose="REGIONAL_AGG", recipient_org_ref=None, expires_at=None
+        )
+        provider = _provider_client(farm_a)
+        res = provider.get(f"/api/v1/governance/consent/{grant_id}/data")
+        assert res.status_code == 403
+
+        grant_id = self._grant_and_provider(
+            farm_a, farm_a_headers, purpose="TRAINING", recipient_org_ref=None, expires_at=None
+        )
+        res = provider.get(f"/api/v1/governance/consent/{grant_id}/data")
+        assert res.status_code == 403
+
+    def test_owner_always_sees_own_grant(self, farm_a, farm_a_headers):
+        grant_id = self._grant_and_provider(farm_a, farm_a_headers)
+        res = farm_a.get(f"/api/v1/governance/consent/{grant_id}/data")
+        assert res.status_code == 200
+        assert res.json()["items"][0]["field_ref"] == "F1"
+
+    def test_unknown_grant_is_generic_404(self, farm_a):
+        provider = _provider_client(farm_a)
+        res = provider.get("/api/v1/governance/consent/none/data")
+        assert res.status_code == 404
+
+
+class TestExpiryAndRevoke:
+    def test_expired_grant_denies_immediately(self, farm_a, farm_a_headers):
+        """T04: advancing the injected clock past expiry blocks access at once."""
+        res = _create(farm_a, farm_a_headers, expires_at="2027-06-01T00:00:00+00:00")
+        grant_id = res.json()["id"]
+        provider = _provider_client(farm_a)
+        assert provider.get(f"/api/v1/governance/consent/{grant_id}/data").status_code == 200
+
+        farm_a.post("/api/v1/demo/clock", json={"now": "2027-07-01T00:00:00+00:00"})
+        try:
+            # The time jump also expires existing sessions (honest clock
+            # semantics); the provider signs in again under the new time.
+            provider = _provider_client(farm_a)
+            denied = provider.get(f"/api/v1/governance/consent/{grant_id}/data")
+            assert denied.status_code == 403
+            assert denied.json()["error"]["code"] == "consent_expired"
+        finally:
+            farm_a.delete("/api/v1/demo/clock")
+
+        # After clearing the clock the grant is valid again (time moved back):
+        assert provider.get(f"/api/v1/governance/consent/{grant_id}/data").status_code == 200
+
+    def test_revoke_blocks_and_is_idempotent(self, farm_a, farm_a_headers):
+        """T04: revocation blocks new access immediately; retries change nothing."""
+        res = _create(farm_a, farm_a_headers)
+        grant = res.json()
+        provider = _provider_client(farm_a)
+        assert provider.get(f"/api/v1/governance/consent/{grant['id']}/data").status_code == 200
+
+        res = farm_a.post(
+            f"/api/v1/governance/consent/{grant['id']}/revoke",
+            json={"expected_version": grant["state_version"]},
+            headers={**farm_a_headers, "Idempotency-Key": "revoke-once"},
+        )
+        assert res.status_code == 200
+        assert res.json()["status"] == "REVOKED"
+        assert res.json()["state_version"] == 2
+
+        denied = provider.get(f"/api/v1/governance/consent/{grant['id']}/data")
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "consent_revoked"
+
+        # Retry with the same key: same state, no duplicate mutation.
+        retry = farm_a.post(
+            f"/api/v1/governance/consent/{grant['id']}/revoke",
+            json={"expected_version": 1},
+            headers={**farm_a_headers, "Idempotency-Key": "revoke-once"},
+        )
+        assert retry.status_code == 200
+        assert retry.json()["state_version"] == 2
+
+    def test_stale_version_conflict_changes_nothing(self, farm_a, farm_a_headers):
+        """T05: revoking with a stale version is a 409; state is unchanged."""
+        res = _create(farm_a, farm_a_headers)
+        grant = res.json()
+
+        # First revoke succeeds (version 1 -> 2).
+        ok = farm_a.post(
+            f"/api/v1/governance/consent/{grant['id']}/revoke",
+            json={"expected_version": 1},
+            headers=farm_a_headers,
+        )
+        assert ok.status_code == 200
+
+        # Stale attempt with the old version: conflict, still revoked once.
+        stale = farm_a.post(
+            f"/api/v1/governance/consent/{grant['id']}/revoke",
+            json={"expected_version": 1},
+            headers=farm_a_headers,
+        )
+        assert stale.status_code == 409
+        assert stale.json()["error"]["code"] == "stale_version"
+        assert stale.json()["error"]["details"]["current_version"] == 2
+
+    def test_revoking_someone_elses_grant_is_404(self, farm_a, farm_a_headers):
+        res = _create(farm_a, farm_a_headers)
+        grant_id = res.json()["id"]
+        farm_b = make_client(farm_a.app.state.settings.database_url)
+        headers_b = login(farm_b, "U_FARM_B_OWNER")
+        res = farm_b.post(
+            f"/api/v1/governance/consent/{grant_id}/revoke",
+            json={"expected_version": 1},
+            headers=headers_b,
+        )
+        assert res.status_code == 404
+        # The grant is untouched:
+        grants = farm_a.get("/api/v1/governance/consent").json()["items"]
+        target = next(g for g in grants if g["id"] == grant_id)
+        assert target["status"] == "ACTIVE"
+
+
+class TestGrantListing:
+    def test_listing_is_own_org_only(self, farm_a, farm_a_headers):
+        _create(farm_a, farm_a_headers)
+        farm_b = make_client(farm_a.app.state.settings.database_url)
+        login(farm_b, "U_FARM_B_OWNER")
+        items = farm_b.get("/api/v1/governance/consent").json()["items"]
+        assert items == []
+
+    def test_recipient_listing_shows_received_grants(self, farm_a, farm_a_headers):
+        """The provider panel: grants addressed to the active org only."""
+        _create(farm_a, farm_a_headers)
+        provider = _provider_client(farm_a, "U_IND_A_DISPATCH")
+        res = provider.get("/api/v1/governance/consent/received")
+        assert res.status_code == 200
+        items = res.json()["items"]
+        assert len(items) == 1
+        assert items[0]["owner_org"]["ref"] == "FARM_A"
+        assert items[0]["purpose"] == "SERVICE"
+        assert items[0]["status"] == "ACTIVE"
+        # The received list never carries the data itself:
+        assert "items" not in items[0]
+
+        # Another provider sees nothing addressed to it:
+        other = make_client(farm_a.app.state.settings.database_url)
+        login(other, "U_IND_B_ADMIN")
+        assert other.get("/api/v1/governance/consent/received").json()["items"] == []
+
+        # Farm users without consented.read cannot use the recipient panel:
+        res = farm_a.get("/api/v1/governance/consent/received")
+        assert res.status_code == 403

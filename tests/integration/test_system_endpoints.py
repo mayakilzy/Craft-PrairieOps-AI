@@ -51,7 +51,7 @@ def test_ready_ok_when_migrated(seeded_client):
     body = res.json()
     assert body["status"] == "ready"
     assert body["database"]["migrations"] == "current"
-    assert body["database"]["revision"] == "p00_0001"
+    assert body["database"]["revision"] == "p01_0002"
     assert body["seed"]["seeded"] is True
     assert body["seed"]["counts"]["fields"] == 3
 

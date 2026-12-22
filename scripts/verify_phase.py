@@ -46,8 +46,21 @@ def p00_steps() -> list[Step]:
     ]
 
 
+def p01_steps() -> list[Step]:
+    """P01 = cumulative P00 checks + the acceptance script with live server."""
+    steps = p00_steps()
+    steps.append(
+        Step(
+            "acceptance-p01",
+            ["bash", "scripts/acceptance_p01.sh"],
+        )
+    )
+    return steps
+
+
 PHASES: dict[str, list[Step]] = {
     "P00": p00_steps(),
+    "P01": p01_steps(),
 }
 
 

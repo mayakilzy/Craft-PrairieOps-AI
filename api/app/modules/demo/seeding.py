@@ -17,8 +17,17 @@ from sqlalchemy.orm import Session
 
 from ...ids import demo_uuid
 from ...provenance import DEMO_SEED_ORIGIN
+from ...security import hash_password
 from ..farm.models import Field, Season
-from ..governance.models import AppUser, Membership, Organization
+from ..governance.models import (
+    AppUser,
+    AuditEvent,
+    AuthSession,
+    ConsentGrant,
+    DataRequest,
+    Membership,
+    Organization,
+)
 from ..system.models import SystemState
 
 FIXTURE_RELATIVE_PATH = Path("master-plan/fixtures/seed_scenario.json")
@@ -119,6 +128,9 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
         org = orgs_by_ref[item["org"]]
         role_label = ROLE_LABELS.get(item["role"], item["role"].replace("_", " ").title())
         user.display_name = f"{org.display_name} — {role_label}"
+        # Demo-only credentials: pattern demo-<REF>, documented in README.
+        user.password_hash = hash_password(f"demo-{user.ref}")
+        user.is_active = True
         user.origin = origin
         user.source_ref = source
         users_by_ref[item["user_id"]] = user
@@ -135,6 +147,7 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
         membership.user_id = user.id
         membership.org_id = org.id
         membership.role = item["role"]
+        membership.is_active = True
         membership.origin = origin
 
     season_data = data["season"]
@@ -226,8 +239,19 @@ def ensure_reset_allowed(settings, session: Session) -> dict[str, Any]:
 
 def reset_demo_database(session: Session, repo_root: Path) -> dict[str, Any]:
     """Delete all seeded demo rows and reseed. Caller must first run guards."""
-    # Children first (FK order); system seed marker is rewritten by seeding.
-    for model in (Field, Membership, Season, AppUser, Organization):
+    # Children first (FK order); governance tables are demo-scoped too.
+    # system seed marker is rewritten by seeding.
+    for model in (
+        DataRequest,
+        AuditEvent,
+        ConsentGrant,
+        AuthSession,
+        Field,
+        Membership,
+        Season,
+        AppUser,
+        Organization,
+    ):
         for row in session.scalars(select(model)):
             session.delete(row)
     session.flush()

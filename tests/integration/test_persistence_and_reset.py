@@ -1,18 +1,20 @@
 """Persistence tests: durability across app restart and idempotent reseed (P00-T03).
 
 Both the in-process seeding function and the real scripts/seed.py CLI are
-exercised against a temporary database.
+exercised against a temporary database. Since P01 the farm listing is
+authenticated, so reads go through a signed-in demo persona.
 """
 
 import subprocess
 import sys
 from pathlib import Path
 
-from conftest import REPO_ROOT, make_client
+from conftest import REPO_ROOT, login, make_client
 
 
 def read_first_field_id(database_url: str) -> str:
     client = make_client(database_url)
+    login(client, "U_FARM_A_OWNER")
     items = client.get("/api/v1/farm/fields").json()["items"]
     assert items, "expected seeded fields"
     return items[0]["id"]
@@ -39,8 +41,9 @@ def test_seed_script_is_idempotent(seeded_db):
     assert result.returncode == 0, result.stderr
 
     client = make_client(seeded_db)
+    login(client, "U_FARM_A_OWNER")
     body = client.get("/api/v1/farm/fields").json()
-    assert body["meta"]["count"] == 3  # still exactly three fields
+    assert body["meta"]["count"] == 2  # farm A still has exactly two fields
     personas = client.get("/api/v1/demo/personas").json()["items"]
     assert len(personas) == 12  # still exactly twelve personas
 
@@ -63,9 +66,14 @@ def test_reset_script_refused_outside_demo_mode(seeded_db):
     assert result.returncode == 1
     assert "refused" in result.stderr
 
-    # Data untouched after the refused reset:
-    client = make_client(seeded_db)
-    assert client.get("/api/v1/farm/fields").json()["meta"]["count"] == 3
+    # Data untouched after the refused reset (counted directly in the DB,
+    # because demo persona login is disabled in non-demo mode by design):
+    from api.app.db import create_session_factory
+    from api.app.modules.farm.models import Field
+
+    factory = create_session_factory(database_url=seeded_db)
+    with factory() as session:
+        assert len(list(session.query(Field))) == 3
 
 
 def test_reset_script_reseeds_demo_database(seeded_db):
@@ -81,8 +89,9 @@ def test_reset_script_reseeds_demo_database(seeded_db):
     assert result.returncode == 0, result.stderr
 
     client = make_client(seeded_db)
+    login(client, "U_FARM_A_OWNER")
     body = client.get("/api/v1/farm/fields").json()
-    assert body["meta"]["count"] == 3
+    assert body["meta"]["count"] == 2
 
 
 def test_no_secrets_in_env_example():
