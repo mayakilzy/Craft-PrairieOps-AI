@@ -32,7 +32,7 @@
       "name": "Identity and governance",
       "state": "READY_FOR_REVIEW",
       "approval": null,
-      "revision": null,
+      "revision": "10d3d6a",
       "evidence": {
         "report": "docs/reports/P01_2026-12-22.md",
         "branch": "p01-governance",
@@ -40,7 +40,13 @@
         "verify_exit_code": 0,
         "tests_passed": 130,
         "acceptance_output": "docs/reports/assets_p01/acceptance_output.txt",
-        "screenshots": "docs/reports/assets_p01/"
+        "screenshots": "docs/reports/assets_p01/",
+        "remote": {
+          "app_repository": "https://github.com/mayakilzy/Craft-PrairieOps-AI",
+          "branch": "p01-governance",
+          "branch_url": "https://github.com/mayakilzy/Craft-PrairieOps-AI/tree/p01-governance",
+          "documentation_directory": "https://github.com/mayakilzy/repo-info/tree/main/Craft-PrairieOps-AI/P01"
+        }
       }
     },
     {
