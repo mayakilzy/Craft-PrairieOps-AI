@@ -12,5 +12,6 @@ select = ["E", "F", "W", "I", "UP", "B", "BLE", "C4", "EXE", "PLW"]
 # failure to the operator with a nonzero exit; both are intentional.
 "scripts/seed.py" = ["BLE001", "E402"]
 "scripts/reset_demo.py" = ["BLE001", "E402"]
+"scripts/screenshots_p00.py" = ["E402"]
 # conftest bootstraps sys.path so tests can import the api package.
 "tests/conftest.py" = ["E402"]
