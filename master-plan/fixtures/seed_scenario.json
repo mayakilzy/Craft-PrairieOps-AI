@@ -1,0 +1,218 @@
+{
+  "schema_version": 1,
+  "origin": "SYNTHETIC",
+  "disclaimer": "AgentCraft deterministic demo/test data; not evidence of real fields, local conditions or performance.",
+  "clock_demo": "2027-09-15T14:00:00Z",
+  "timezone": "America/Regina",
+  "season": {
+    "id": "SEASON_2027",
+    "year": 2027
+  },
+  "region_id": "DEMO_CENTRAL",
+  "organizations": [
+    {
+      "id": "FARM_A",
+      "type": "FARM",
+      "name": "Prairie Demo Farm A"
+    },
+    {
+      "id": "FARM_B",
+      "type": "FARM",
+      "name": "Prairie Demo Farm B"
+    },
+    {
+      "id": "IND_A",
+      "type": "INDUSTRIAL",
+      "name": "Demo Service & Equipment A"
+    },
+    {
+      "id": "IND_B",
+      "type": "INDUSTRIAL",
+      "name": "Demo Service B"
+    },
+    {
+      "id": "REG_A",
+      "type": "REGIONAL",
+      "name": "Demo Regional Observatory"
+    },
+    {
+      "id": "SYSTEM_DEMO",
+      "type": "SYSTEM",
+      "name": "Demo Platform"
+    }
+  ],
+  "memberships": [
+    {
+      "user_id": "U_FARM_A_OWNER",
+      "org": "FARM_A",
+      "role": "FARM_OWNER"
+    },
+    {
+      "user_id": "U_FARM_A_MANAGER",
+      "org": "FARM_A",
+      "role": "FARM_MANAGER"
+    },
+    {
+      "user_id": "U_FARM_A_OPERATOR",
+      "org": "FARM_A",
+      "role": "FARM_OPERATOR"
+    },
+    {
+      "user_id": "U_FARM_A_ADVISOR",
+      "org": "FARM_A",
+      "role": "FARM_ADVISOR"
+    },
+    {
+      "user_id": "U_FARM_B_OWNER",
+      "org": "FARM_B",
+      "role": "FARM_OWNER"
+    },
+    {
+      "user_id": "U_IND_A_ADMIN",
+      "org": "IND_A",
+      "role": "INDUSTRIAL_ADMIN"
+    },
+    {
+      "user_id": "U_IND_A_DISPATCH",
+      "org": "IND_A",
+      "role": "SERVICE_DISPATCHER"
+    },
+    {
+      "user_id": "U_IND_A_ANALYST",
+      "org": "IND_A",
+      "role": "MANUFACTURER_ANALYST"
+    },
+    {
+      "user_id": "U_IND_B_ADMIN",
+      "org": "IND_B",
+      "role": "INDUSTRIAL_ADMIN"
+    },
+    {
+      "user_id": "U_REG_ANALYST",
+      "org": "REG_A",
+      "role": "REGIONAL_ANALYST"
+    },
+    {
+      "user_id": "U_REG_ADMIN",
+      "org": "REG_A",
+      "role": "REGIONAL_ADMIN"
+    },
+    {
+      "user_id": "U_PLATFORM",
+      "org": "SYSTEM_DEMO",
+      "role": "PLATFORM_ADMIN"
+    }
+  ],
+  "credentials": "No passwords in fixture. Seed isolated local test credentials via dev-only config; no personal emails/identities.",
+  "fields": [
+    {
+      "id": "F1",
+      "owner_org": "FARM_A",
+      "season_id": "SEASON_2027",
+      "name": "North Demo Field",
+      "crop": "WHEAT",
+      "declared_area_ac": 80,
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -106.7,
+              52.0
+            ],
+            [
+              -106.69,
+              52.0
+            ],
+            [
+              -106.69,
+              52.005
+            ],
+            [
+              -106.7,
+              52.005
+            ],
+            [
+              -106.7,
+              52.0
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "F2",
+      "owner_org": "FARM_A",
+      "season_id": "SEASON_2027",
+      "name": "South Demo Field",
+      "crop": "CANOLA",
+      "declared_area_ac": 80,
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -106.7,
+              51.99
+            ],
+            [
+              -106.69,
+              51.99
+            ],
+            [
+              -106.69,
+              51.995
+            ],
+            [
+              -106.7,
+              51.995
+            ],
+            [
+              -106.7,
+              51.99
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "FB1",
+      "owner_org": "FARM_B",
+      "season_id": "SEASON_2027",
+      "name": "Private Demo Field B",
+      "crop": "LENTILS",
+      "declared_area_ac": 40,
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -106.74,
+              52.02
+            ],
+            [
+              -106.735,
+              52.02
+            ],
+            [
+              -106.735,
+              52.025
+            ],
+            [
+              -106.74,
+              52.025
+            ],
+            [
+              -106.74,
+              52.02
+            ]
+          ]
+        ]
+      }
+    }
+  ],
+  "geometry_note": "Illustrative polygons, not actual parcel boundaries. Deliberately do not assert area matches declared workload; show discrepancy when tolerance exceeded and confirm synthetic declared area.",
+  "farm_a_resources_and_tasks": "Use planner_case.json; transform stable fixture IDs into scoped DB identifiers.",
+  "initial_consent": [],
+  "regional_demo_participants": "Materialize separate fictional eligible organizations from regional_case.json in aggregate scenario only; do not silently opt in the base personas."
+}

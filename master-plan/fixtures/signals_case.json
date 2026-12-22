@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "origin": "SYNTHETIC",
+  "disclaimer": "AgentCraft deterministic demo/test data; not evidence of real fields, local conditions or performance.",
+  "clock": "2027-09-15T14:00:00Z",
+  "rule": {
+    "id": "DEMO_R1",
+    "version": 1,
+    "event": "illustrative operation threshold, not agronomic guidance",
+    "requires_confirmed_readiness": true,
+    "illustrative_max_precip_probability": "0.30",
+    "freshness_required": true
+  },
+  "fresh_signal": {
+    "issued_at": "2027-09-15T13:00:00Z",
+    "expires_at": "2027-09-15T16:00:00Z",
+    "valid_from": "2027-09-15T14:00:00Z",
+    "valid_to": "2027-09-15T15:00:00Z",
+    "precip_probability": "0.20",
+    "unit": "fraction",
+    "source": "synthetic fixture",
+    "forecast": true
+  },
+  "window_cases": [
+    {
+      "readiness": "READY",
+      "signal": "fresh_signal",
+      "hard_closure": false,
+      "expected": "ELIGIBLE"
+    },
+    {
+      "readiness": "READY",
+      "signal": "fresh_signal",
+      "hard_closure": true,
+      "expected": "INELIGIBLE"
+    },
+    {
+      "readiness": "UNKNOWN",
+      "signal": "fresh_signal",
+      "hard_closure": false,
+      "expected": "UNKNOWN"
+    },
+    {
+      "readiness": "READY",
+      "signal": "missing_or_expired",
+      "hard_closure": false,
+      "expected": "UNKNOWN"
+    }
+  ],
+  "baseline_evaluation": {
+    "method": "constant empirical train label rate; forecast of synthetic binary event",
+    "records": [
+      {
+        "event_time": "2027-09-01T14:00:00Z",
+        "issued_at": "2027-09-01T13:00:00Z",
+        "label": 0
+      },
+      {
+        "event_time": "2027-09-02T14:00:00Z",
+        "issued_at": "2027-09-02T13:00:00Z",
+        "label": 1
+      },
+      {
+        "event_time": "2027-09-03T14:00:00Z",
+        "issued_at": "2027-09-03T13:00:00Z",
+        "label": 0
+      },
+      {
+        "event_time": "2027-09-04T14:00:00Z",
+        "issued_at": "2027-09-04T13:00:00Z",
+        "label": 1
+      },
+      {
+        "event_time": "2027-09-05T14:00:00Z",
+        "issued_at": "2027-09-05T13:00:00Z",
+        "label": 1
+      },
+      {
+        "event_time": "2027-09-06T14:00:00Z",
+        "issued_at": "2027-09-06T13:00:00Z",
+        "label": 0
+      }
+    ],
+    "train_first_n": 4,
+    "test_last_n": 2,
+    "expected": {
+      "train_rate": 0.5,
+      "brier": 0.25,
+      "train_count": 4,
+      "test_count": 2
+    }
+  }
+}

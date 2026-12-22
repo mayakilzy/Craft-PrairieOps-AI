@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "origin": "SYNTHETIC",
+  "disclaimer": "AgentCraft deterministic demo/test data; not evidence of real fields, local conditions or performance.",
+  "clock": "2027-09-15T14:00:00Z",
+  "device": {
+    "id": "DEVICE_DEMO_1",
+    "owner_org": "FARM_A",
+    "active": true,
+    "allowed_measurements": {
+      "temperature": {
+        "unit": "C",
+        "range_demo": [
+          -50,
+          80
+        ]
+      },
+      "battery": {
+        "unit": "percent",
+        "range_demo": [
+          0,
+          100
+        ]
+      }
+    }
+  },
+  "event": {
+    "event_id": "TEL_01",
+    "device_id": "DEVICE_DEMO_1",
+    "observed_at": "2027-09-15T13:59:00Z",
+    "measurement": "temperature",
+    "value": 21,
+    "unit": "C",
+    "sequence": 1
+  },
+  "variants": [
+    {
+      "id": "valid",
+      "expected": "accepted"
+    },
+    {
+      "id": "repeat_same_event_id",
+      "expected": "idempotent_no_second_row"
+    },
+    {
+      "id": "unknown_unit",
+      "replace": {
+        "unit": "bogus"
+      },
+      "expected": "rejected"
+    },
+    {
+      "id": "invalid_demo_range",
+      "replace": {
+        "value": 999
+      },
+      "expected": "rejected"
+    },
+    {
+      "id": "wrong_credential",
+      "expected": "denied"
+    }
+  ],
+  "grid": {
+    "width": 5,
+    "height": 5,
+    "coordinate_order": "x,y",
+    "motion": "four-neighbor",
+    "start": [
+      0,
+      0
+    ],
+    "goal": [
+      4,
+      4
+    ],
+    "obstacles": [
+      [
+        1,
+        1
+      ],
+      [
+        1,
+        2
+      ],
+      [
+        2,
+        2
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "expected_shortest_steps": 8,
+    "unreachable_additional_obstacles": [
+      [
+        4,
+        3
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "unreachable_expected": "STOPPED_NO_PATH"
+  }
+}

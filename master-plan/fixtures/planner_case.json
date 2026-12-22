@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "origin": "SYNTHETIC",
+  "disclaimer": "AgentCraft deterministic demo/test data; not evidence of real fields, local conditions or performance.",
+  "case_id": "HARVEST_4H",
+  "horizon_start": "2027-09-15T14:00:00Z",
+  "slot_minutes": 60,
+  "slot_count": 4,
+  "operation": "HARVEST",
+  "area_unit": "ac",
+  "rate_unit": "ac/h",
+  "readiness": "CONFIRMED_DEMO_ONLY",
+  "priority": {
+    "default": 1
+  },
+  "assumptions": {
+    "one_machine_per_field_per_slot": true,
+    "travel_setup_hours": 0,
+    "haul_storage": "UNCONSTRAINED_DEMO_ONLY",
+    "time_zone_display": "America/Regina"
+  },
+  "tasks": [
+    {
+      "id": "F1",
+      "remaining_area_ac": 80,
+      "eligible_slots": [
+        0,
+        1
+      ],
+      "required_capability": "HARVEST"
+    },
+    {
+      "id": "F2",
+      "remaining_area_ac": 80,
+      "eligible_slots": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "required_capability": "HARVEST"
+    }
+  ],
+  "machines": [
+    {
+      "id": "C1",
+      "capabilities": [
+        "HARVEST"
+      ],
+      "rate_ac_per_h": 40,
+      "available_slots": [
+        0,
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "operators": [
+    {
+      "id": "O1",
+      "capabilities": [
+        "HARVEST"
+      ],
+      "available_slots": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "max_scheduled_hours": 4
+    }
+  ],
+  "variants": [
+    {
+      "id": "BASELINE",
+      "changes": {},
+      "expected": {
+        "fulfilled_ac": 160,
+        "unmet_ac": 0,
+        "by_task_ac": {
+          "F1": 80,
+          "F2": 80
+        }
+      }
+    },
+    {
+      "id": "OUTAGE",
+      "changes": {
+        "C1_unavailable_slots": [
+          1,
+          2
+        ]
+      },
+      "expected": {
+        "fulfilled_ac": 80,
+        "unmet_ac": 80,
+        "by_task_ac": {
+          "F1": 40,
+          "F2": 40
+        }
+      }
+    },
+    {
+      "id": "CONTRACTOR",
+      "changes": {
+        "C1_unavailable_slots": [
+          1,
+          2
+        ],
+        "additional_machine": {
+          "id": "C2",
+          "capabilities": [
+            "HARVEST"
+          ],
+          "rate_ac_per_h": 40,
+          "available_slots": [
+            1,
+            2
+          ]
+        },
+        "additional_operator": {
+          "id": "O2",
+          "capabilities": [
+            "HARVEST"
+          ],
+          "available_slots": [
+            1,
+            2
+          ],
+          "max_scheduled_hours": 2
+        }
+      },
+      "expected": {
+        "fulfilled_ac": 160,
+        "unmet_ac": 0,
+        "by_task_ac": {
+          "F1": 80,
+          "F2": 80
+        }
+      }
+    }
+  ],
+  "invariants": [
+    "verified hard constraints",
+    "no duplicated assignments or completed acreage",
+    "no unsupported optimality claims"
+  ]
+}

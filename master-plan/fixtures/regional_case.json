@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "origin": "SYNTHETIC",
+  "disclaimer": "AgentCraft deterministic demo/test data; not evidence of real fields, local conditions or performance.",
+  "case_id": "FIXED_REGION_PERIOD",
+  "region_id": "DEMO_CENTRAL",
+  "period": "2027-09",
+  "metric": "MODELED_EXPOSED_ACRES",
+  "unit": "ac",
+  "release_policy": {
+    "minimum_distinct_farms": 5,
+    "suppress_if_largest_share_gt": "0.40",
+    "expose_raw_ids": false,
+    "allow_overlapping_filters": false
+  },
+  "contributions": [
+    {
+      "farm_id": "FARM_1",
+      "event_id": "E1",
+      "active_consent": true,
+      "value": 100
+    },
+    {
+      "farm_id": "FARM_2",
+      "event_id": "E2",
+      "active_consent": true,
+      "value": 100
+    },
+    {
+      "farm_id": "FARM_3",
+      "event_id": "E3",
+      "active_consent": true,
+      "value": 100
+    },
+    {
+      "farm_id": "FARM_4",
+      "event_id": "E4",
+      "active_consent": true,
+      "value": 100
+    },
+    {
+      "farm_id": "FARM_5",
+      "event_id": "E5",
+      "active_consent": true,
+      "value": 100
+    }
+  ],
+  "variants": [
+    {
+      "id": "BASE",
+      "expected": {
+        "value": 500,
+        "distinct_farms": 5,
+        "suppressed": false
+      }
+    },
+    {
+      "id": "DUPLICATE",
+      "repeat_event": "E1",
+      "expected": {
+        "value": 500,
+        "distinct_farms": 5,
+        "suppressed": false
+      }
+    },
+    {
+      "id": "REVOKE",
+      "revoke_farm": "FARM_5",
+      "expected": {
+        "value": null,
+        "distinct_farms": null,
+        "suppressed": true
+      }
+    },
+    {
+      "id": "DOMINANT",
+      "replace_value": {
+        "FARM_1": 500
+      },
+      "expected": {
+        "value": null,
+        "distinct_farms": null,
+        "suppressed": true
+      }
+    },
+    {
+      "id": "EQUALITY",
+      "replace_value": {
+        "FARM_1": 400,
+        "FARM_2": 150,
+        "FARM_3": 150,
+        "FARM_4": 150,
+        "FARM_5": 150
+      },
+      "expected": {
+        "value": 1000,
+        "distinct_farms": 5,
+        "suppressed": false
+      }
+    }
+  ],
+  "additional_scenario": {
+    "machine_count_base": 3,
+    "machine_count_alternative": 4,
+    "rate_ac_h": 40,
+    "available_hours": 2,
+    "expected_modeled_capacity_base_ac": 240,
+    "expected_modeled_capacity_alt_ac": 320
+  }
+}

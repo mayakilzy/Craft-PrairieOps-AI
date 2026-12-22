@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "plan_version": "1.0",
+  "active_phase": "P00",
+  "phases": [
+    {
+      "id": "P00",
+      "name": "Foundation",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P01",
+      "name": "Identity and governance",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P02",
+      "name": "Farm digital twin",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P03",
+      "name": "Signals and prediction",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P04",
+      "name": "Harvest optimization",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P05",
+      "name": "Economics and simulation",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P06",
+      "name": "Farm portal",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P07",
+      "name": "Industrial service loop",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P08",
+      "name": "Industrial intelligence",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P09",
+      "name": "Regional public baseline",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P10",
+      "name": "Regional private aggregation",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P11",
+      "name": "Copilot and agents",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P12",
+      "name": "Robotics sandbox",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P13",
+      "name": "Integrated demo",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    },
+    {
+      "id": "P14",
+      "name": "Release and pilot readiness",
+      "state": "NOT_STARTED",
+      "approval": null,
+      "revision": null,
+      "evidence": null
+    }
+  ]
+}
