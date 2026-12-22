@@ -1,0 +1,66 @@
+
+===== T01 — fresh setup: clean data dir, migrate, seed =====
+INFO  [alembic.runtime.migration] Running upgrade  -> p00_0001, P00 foundation: organizations, users, memberships, seasons, fields, system state.
+PASS: migrate -> p00_0001 (head)
+  "seeded": {
+    "organizations": 6,
+    "users": 12,
+    "memberships": 12,
+    "seasons": 1,
+    "fields": 3
+  },
+  "seeded_at": "2026-12-22T21:57:08.945059+00:00"
+}
+
+===== T01 — start web/API/DB stack and probe endpoints =====
+PASS: health -> {"status":"ok","app":"Craft PrairieOps AI","version":"0.1.0","env":"dev","demo_mode":true,"uptime_seconds":0.1}
+PASS: ready -> {"status":"ready","version":"0.1.0","env":"dev","database":{"reachable":true,"migrations":"current","revision":"p00_0001"},"seed":{"seeded":true,"demo":true,"fixture":"master-plan/fixtures/seed_scenario.json","seeded_at":"2026-12-22T21:57:08.945059+00:00","counts":{"organizations":6,"users":12,"memberships":12,"seasons":1,"fields":3}}}
+PASS: ready-migrations -> {"status":"ready","version":"0.1.0","env":"dev","database":{"reachable":true,"migrations":"current","revision":"p00_0001"},"seed":{"seeded":true,"demo":true,"fixture":"master-plan/fixtures/seed_scenario.json","seeded_at":"2026-12-22T21:57:08.945059+00:00","counts":{"organizations":6,"users":12,"memberships":12,"seasons":1,"fields":3}}}
+PASS: fields-count -> {"items":[{"id":"b0904985-44a0-50c5-9f20-672151653c1a","ref":"F1","name":"North Demo Field","crop":"WHEAT","declared_area_ac":80.0,"area_source":"DECLARED","owner_org":{"ref":"FARM_A","name":"Prairie Demo Farm A","type":"FARM"},"season":{"ref":"SEASON_2027","year":2027},"geometry":{"type":"Polygon","coordinates":[[[-106.7,52.0],[-106.69,52.0],[-106.69,52.005],[-106.7,52.005],[-106.7,52.0]]]},"provenance":{"origin":"SYNTHETIC","source":"master-plan/fixtures/seed_scenario.json","ingested_at":"2026-12-22T21:57:08.941573","demo":true}},{"id":"cb6881d1-e02c-5c91-a5f3-6fb882a771fb","ref":"F2","name":"South Demo Field","crop":"CANOLA","declared_area_ac":80.0,"area_source":"DECLARED","owner_org":{"ref":"FARM_A","name":"Prairie Demo Farm A","type":"FARM"},"season":{"ref":"SEASON_2027","year":2027},"geometry":{"type":"Polygon","coordinates":[[[-106.7,51.99],[-106.69,51.99],[-106.69,51.995],[-106.7,51.995],[-106.7,51.99]]]},"provenance":{"origin":"SYNTHETIC","source":"master-plan/fixtures/seed_scenario.json","ingested_at":"2026-12-22T21:57:08.941580","demo":true}},{"id":"1c73ebea-54a1-579b-bffa-76cd0a76da4b","ref":"FB1","name":"Private Demo Field B","crop":"LENTILS","declared_area_ac":40.0,"area_source":"DECLARED","owner_org":{"ref":"FARM_B","name":"Prairie Demo Farm B","type":"FARM"},"season":{"ref":"SEASON_2027","year":2027},"geometry":{"type":"Polygon","coordinates":[[[-106.74,52.02],[-106.735,52.02],[-106.735,52.025],[-106.74,52.025],[-106.74,52.02]]]},"provenance":{"origin":"SYNTHETIC","source":"master-plan/fixtures/seed_scenario.json","ingested_at":"2026-12-22T21:57:08.941581","demo":true}}],"meta":{"count":3,"origin":"SYNTHETIC","source":"master-plan/fixtures/seed_scenario.json","notice":"Synthetic demo records; farm scoping and CRUD arrive with P01/P02."}}
+PASS: web-shell-served -> <!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Craft PrairieOps AI — agricultural intelligence demo (synthetic data)"
+    />
+    <title>Craft PrairieOps AI — Demo</title>
+    <script type="module" crossorigin src="/assets/index-R4Fzt_W4.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-IzrFuJVA.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
+
+===== T02 — stop database, query ready (must be not-ready), restore =====
+PASS: ready-while-db-stopped -> {"error":{"code":"not_ready","message":"Database is not reachable.","correlation_id":"70f47572ecf7","details":{"reason":"database_unreachable"}}} [HTTP 503]
+PASS: ready-after-restore -> {"status":"ready","version":"0.1.0","env":"dev","database":{"reachable":true,"migrations":"current","revision":"p00_0001"},"seed":{"seeded":true,"demo":true,"fixture":"master-plan/fixtures/seed_scenario.json","seeded_at":"2026-12-22T21:57:08.945059+00:00","counts":{"organizations":6,"users":12,"memberships":12,"seasons":1,"fields":3}}} [HTTP 200]
+
+===== T03 — durable record across app restart + idempotent reseed =====
+record id before restart: b0904985-44a0-50c5-9f20-672151653c1a
+record id after restart:  b0904985-44a0-50c5-9f20-672151653c1a
+PASS: same durable record id across restart
+PASS: reseed-exit -> {
+  "seeded": {
+    "organizations": 6,
+    "users": 12,
+    "memberships": 12,
+    "seasons": 1,
+    "fields": 3
+  },
+  "seeded_at": "2026-12-22T21:57:11.506737+00:00"
+}
+exit=0
+PASS: rerun seed did not duplicate (still 3 fields)
+PASS: stable record id after reseed
+
+===== T06 — environment and reset safeguards =====
+PASS: env.example contains no credentials
+PASS: reset-refused-outside-demo -> reset refused (demo_disabled): Demo reset is refused: PRAIRIEOPS_DEMO_MODE is not enabled. Reset is confined to the isolated demo environment.
+exit=1
+
+===== summary =====
+ACCEPTANCE T01–T03 + T06 checks: ALL PASS
