@@ -28,3 +28,6 @@ upload/
 
 # user deliverables (not application source)
 download/
+
+# working clones of remote repositories (protocol work)
+.repos/
