@@ -1,11 +1,18 @@
 # Live project state
 
 **Package version:** 0.1.0 (implementation)
-**Active phase:** P00 — Foundation and walking skeleton
-**Status:** READY_FOR_REVIEW (awaiting owner approval; do not start P01)
-**Last approved phase:** none
-**Last verified code commit:** see docs/reports/P00_2026-12-22.md §4 (first implementation commit series)
-**Next:** owner reviews P00 report → approval → P01 (identity, governance, consent)
+**Active phase:** P01 — Identity and governance (in development on branch `p01-governance`)
+**Status:** P00 APPROVED — baseline on `main`; P01 in progress
+**Last approved phase:** P00 (approved by Ayman, owner, 2026-12-22 — see PROGRESS.json)
+**Last verified code commit:** 35b14d5 (P00 baseline; verify: `python scripts/verify_phase.py P00`, 42/42 tests)
+**Next:** P01 implementation → phase report → owner approval before P02
+
+## Repository & delivery protocol
+
+Authoritative application repository: https://github.com/mayakilzy/Craft-PrairieOps-AI.git
+(`main` = approved baseline; each phase develops on `pNN-…` branch, merges only after owner
+approval). Evidence lives in https://github.com/mayakilzy/repo-info under
+`Craft-PrairieOps-AI/<PNN>/`. Full protocol in AGENTS.md.
 
 ## Current artifact / code
 

@@ -22,3 +22,9 @@ web/dist/
 
 # uploads (user-provided input, not app state)
 upload/
+
+# local secure credentials store (never commit)
+.secure/
+
+# user deliverables (not application source)
+download/

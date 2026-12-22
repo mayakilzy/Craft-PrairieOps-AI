@@ -1,21 +1,30 @@
 {
   "schema_version": 1,
   "plan_version": "1.0",
-  "active_phase": "P00",
+  "active_phase": "P01",
   "phases": [
     {
       "id": "P00",
       "name": "Foundation",
-      "state": "READY_FOR_REVIEW",
-      "approval": null,
-      "revision": null,
+      "state": "APPROVED",
+      "approval": {
+        "approved_by": "Ayman (owner)",
+        "approved_at": "2026-12-22",
+        "channel": "owner review of docs/reports/P00_2026-12-22.md",
+        "note": "Approved together with the GitHub delivery protocol (see AGENTS.md)."
+      },
+      "revision": "35b14d5",
       "evidence": {
         "report": "docs/reports/P00_2026-12-22.md",
         "verify_command": "python scripts/verify_phase.py P00",
         "verify_exit_code": 0,
         "tests_passed": 42,
         "acceptance_output": "docs/reports/assets_p00/acceptance_output.txt",
-        "screenshots": "docs/reports/assets_p00/"
+        "screenshots": "docs/reports/assets_p00/",
+        "remote": {
+          "app_repository": "https://github.com/mayakilzy/Craft-PrairieOps-AI",
+          "documentation_directory": "https://github.com/mayakilzy/repo-info/tree/main/Craft-PrairieOps-AI/P00"
+        }
       }
     },
     {
