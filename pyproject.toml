@@ -1,0 +1,16 @@
+# Ruff configuration for the Craft PrairieOps AI Python code.
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# Pragmatic set: correctness, bugs, imports, modernization, subprocess safety.
+select = ["E", "F", "W", "I", "UP", "B", "BLE", "C4", "EXE", "PLW"]
+
+[tool.ruff.lint.per-file-ignores]
+# CLI entrypoints bootstrap sys.path before importing the app, and report any
+# failure to the operator with a nonzero exit; both are intentional.
+"scripts/seed.py" = ["BLE001", "E402"]
+"scripts/reset_demo.py" = ["BLE001", "E402"]
+# conftest bootstraps sys.path so tests can import the api package.
+"tests/conftest.py" = ["E402"]

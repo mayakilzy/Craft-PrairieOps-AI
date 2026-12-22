@@ -1,2 +1,24 @@
 skills/
 node_modules/
+
+# local environment / secrets
+.env
+.env.local
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# databases (demo/dev only)
+data/
+*.db
+*.sqlite3
+
+# build output
+web/dist/
+
+# uploads (user-provided input, not app state)
+upload/

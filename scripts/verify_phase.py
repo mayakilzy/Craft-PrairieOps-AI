@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Phase-aware verification command (specs/QA.md §2).
+
+Usage:
+    python scripts/verify_phase.py P00
+
+Runs lint, format check, type checks, the web build and the phase test
+suite (unit + integration + UI smoke). Prints one line per step and a
+summary with counts, and exits NONZERO on any failure. Later phases add
+their steps to PHASES; earlier phases' checks remain active (cumulative).
+All steps run offline against local resources only.
+"""
+
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+class Step:
+    def __init__(self, name: str, cmd: list[str], cwd: Path = REPO_ROOT) -> None:
+        self.name = name
+        self.cmd = cmd
+        self.cwd = cwd
+
+
+def p00_steps() -> list[Step]:
+    web = REPO_ROOT / "web"
+    python_dirs = ["api", "tests", "scripts", "migrations"]
+    return [
+        Step("backend-lint", ["ruff", "check", *python_dirs]),
+        Step("backend-format", ["ruff", "format", "--check", *python_dirs]),
+        Step(
+            "web-typecheck",
+            ["npm", "--silent", "run", "typecheck"],
+            cwd=web,
+        ),
+        Step("web-lint", ["npm", "--silent", "run", "lint"], cwd=web),
+        Step("web-build", ["npm", "--silent", "run", "build"], cwd=web),
+        Step(
+            "tests",
+            [sys.executable, "-m", "pytest", "tests", "-v", "--tb=short"],
+        ),
+    ]
+
+
+PHASES: dict[str, list[Step]] = {
+    "P00": p00_steps(),
+}
+
+
+def main() -> int:
+    if len(sys.argv) != 2 or sys.argv[1] not in PHASES:
+        print(__doc__)
+        print(f"Available phases: {', '.join(sorted(PHASES))}")
+        return 2
+
+    phase = sys.argv[1]
+    steps = PHASES[phase]
+    print(f"=== verify_phase {phase}: {len(steps)} steps ===")
+
+    failures: list[tuple[str, int]] = []
+    passed = 0
+    for step in steps:
+        cwd_label = step.cwd.relative_to(REPO_ROOT) if step.cwd != REPO_ROOT else "."
+        print(f"\n--- {step.name}: {' '.join(step.cmd)} (cwd={cwd_label})")
+        started = time.monotonic()
+        try:
+            result = subprocess.run(step.cmd, check=False, cwd=step.cwd)
+        except FileNotFoundError as exc:
+            print(f"STEP FAILED: {step.name}: command not found ({exc})")
+            failures.append((step.name, 127))
+            continue
+        duration = time.monotonic() - started
+        status = "PASS" if result.returncode == 0 else f"FAIL (exit {result.returncode})"
+        print(f"--- {step.name}: {status} in {duration:.1f}s")
+        if result.returncode == 0:
+            passed += 1
+        else:
+            failures.append((step.name, result.returncode))
+
+    print(f"\n=== {phase} summary: {passed}/{len(steps)} steps passed ===")
+    if failures:
+        for name, code in failures:
+            print(f"FAILED step: {name} (exit {code})")
+        return 1
+    print(f"{phase}: ALL CHECKS PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

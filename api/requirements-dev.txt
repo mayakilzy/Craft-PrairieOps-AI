@@ -1,0 +1,6 @@
+# Craft PrairieOps AI — development/test dependencies (pinned)
+-r requirements.txt
+pytest==9.0.2
+httpx==0.28.1
+playwright==1.57.0
+ruff==0.14.5
