@@ -40,7 +40,7 @@
           "date": "2026-12-23",
           "report": "docs/reports/P01_REVIEW-01_2026-12-23.md",
           "tasks_completed": 6,
-          "corrective_revision": "filled-after-commit",
+          "corrective_revision": "ac64c64",
           "verify_exit_code": 0,
           "tests_passed": 150
         }
