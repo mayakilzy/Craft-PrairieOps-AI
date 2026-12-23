@@ -5,7 +5,7 @@
 **Status:** P00 + P01 APPROVED (merged `main` = `8eb7aa2` baseline with maintenance); P02 implemented + review-01 corrections, awaiting owner re-review
 **Last approved phase:** P01 (approved by Ayman, owner, 2026-12-23 — merged at `7c3a7de`, see PROGRESS.json)
 **P02 verification (review-02):** `python scripts/verify_phase.py P02` → exit 0, **8/8 steps, 289 tests passed** (66 unit, 194 integration, 29 UI, incl. forward-migration from p02_0004), acceptance P01 35/35 + **P02 72/72 PASS**. (Review-01 count corrected: 59/189/29 = 277.)
-**Next:** owner re-review of P02 (docs/reports/P02_REVIEW-02_2026-12-23.md) → approval → merge into `main` → P03 (signals & prediction)
+**Next:** P02 APPROVED 2026-12-23 (Ayman/ChatGPT) — pre-merge maintenance correction `f76dd14` verified (8/8, 296 tests) → merge into `main` → P03 (signals & prediction). Approval record: docs/reports/P02_APPROVAL_2026-12-23.md
 
 ## P02 review-02 corrections (2026-12-23)
 
