@@ -18,6 +18,7 @@ PERMISSIONS = {
     "requests.create": "record export/deletion requests",
     "requests.read": "list the active organization's data requests",
     "demo.login": "sign in as a demo persona (demo mode only)",
+    "demo.manage": "operate the demo environment (reset, clock injection)",
 }
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
@@ -68,6 +69,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "requests.create",
         "requests.read",
         "demo.login",
+        "demo.manage",
     },
 }
 

@@ -120,17 +120,21 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
     for item in data["memberships"]:
         user = session.scalar(select(AppUser).where(AppUser.ref == item["user_id"]))
         if user is None:
+            org = orgs_by_ref[item["org"]]
+            role_label = ROLE_LABELS.get(item["role"], item["role"].replace("_", " ").title())
             user = AppUser(
                 id=demo_uuid("user", item["user_id"]),
                 ref=item["user_id"],
+                display_name=f"{org.display_name} — {role_label}",
+                # Demo-only credentials: pattern demo-<REF>, documented in
+                # README; is_active defaults to True on insert.
+                password_hash=hash_password(f"demo-{item['user_id']}"),
             )
             session.add(user)
-        org = orgs_by_ref[item["org"]]
-        role_label = ROLE_LABELS.get(item["role"], item["role"].replace("_", " ").title())
-        user.display_name = f"{org.display_name} — {role_label}"
-        # Demo-only credentials: pattern demo-<REF>, documented in README.
-        user.password_hash = hash_password(f"demo-{user.ref}")
-        user.is_active = True
+        # Review-01 Task 5: existing users are never "re-initialized" by
+        # ordinary seeding — a changed password hash, a disabled account or
+        # a renamed user survives seed re-runs. Reset (a separate, guarded
+        # operation) is the only path that restores fixture defaults.
         user.origin = origin
         user.source_ref = source
         users_by_ref[item["user_id"]] = user
@@ -142,13 +146,19 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
             select(Membership).where(Membership.user_id == user.id, Membership.org_id == org.id)
         )
         if membership is None:
-            membership = Membership(id=demo_uuid("membership", f"{user.ref}:{org.ref}"))
+            # Missing records are initialized with their fixture values
+            # (review-01 Task 5).
+            membership = Membership(
+                id=demo_uuid("membership", f"{user.ref}:{org.ref}"),
+                user_id=user.id,
+                org_id=org.id,
+                role=item["role"],
+                is_active=True,
+                origin=origin,
+            )
             session.add(membership)
-        membership.user_id = user.id
-        membership.org_id = org.id
-        membership.role = item["role"]
-        membership.is_active = True
-        membership.origin = origin
+        # Existing memberships keep their role and active flag: re-seeding
+        # must not silently undo team-management changes.
 
     season_data = data["season"]
     season = session.scalar(select(Season).where(Season.ref == season_data["id"]))
@@ -238,22 +248,41 @@ def ensure_reset_allowed(settings, session: Session) -> dict[str, Any]:
 
 
 def reset_demo_database(session: Session, repo_root: Path) -> dict[str, Any]:
-    """Delete all seeded demo rows and reseed. Caller must first run guards."""
-    # Children first (FK order); governance tables are demo-scoped too.
-    # system seed marker is rewritten by seeding.
-    for model in (
-        DataRequest,
-        AuditEvent,
-        ConsentGrant,
-        AuthSession,
-        Field,
-        Membership,
-        Season,
-        AppUser,
-        Organization,
-    ):
-        for row in session.scalars(select(model)):
+    """Delete only the SYNTHETIC demo rows and reseed; caller runs the guards.
+
+    Review-01 Task 2: an accidentally mixed database must not lose
+    non-synthetic data to a demo reset. Every deletion below is scoped to
+    synthetic organizations/users (or rows whose only link is to them);
+    records of any other origin are left untouched. The system seed
+    marker is rewritten by seeding.
+    """
+    synthetic = DEMO_SEED_ORIGIN.value
+    org_ids = list(session.scalars(select(Organization.id).where(Organization.origin == synthetic)))
+    user_ids = list(session.scalars(select(AppUser.id).where(AppUser.origin == synthetic)))
+
+    def _delete(model, *conditions) -> None:
+        for row in session.scalars(select(model).where(*conditions)):
             session.delete(row)
+
+    # Children first (FK order); governance tables scoped to demo rows.
+    _delete(DataRequest, DataRequest.org_id.in_(org_ids))
+    _delete(AuditEvent, AuditEvent.org_id.in_(org_ids))
+    _delete(
+        ConsentGrant,
+        (ConsentGrant.owner_org_id.in_(org_ids)) | (ConsentGrant.recipient_org_id.in_(org_ids)),
+    )
+    _delete(
+        AuthSession,
+        (AuthSession.active_org_id.in_(org_ids)) | (AuthSession.user_id.in_(user_ids)),
+    )
+    _delete(Field, Field.owner_org_id.in_(org_ids))
+    _delete(
+        Membership,
+        (Membership.org_id.in_(org_ids)) | (Membership.user_id.in_(user_ids)),
+    )
+    _delete(Season, Season.origin == synthetic)
+    _delete(AppUser, AppUser.id.in_(user_ids))
+    _delete(Organization, Organization.id.in_(org_ids))
     session.flush()
     counts = seed_database(session, repo_root)
     marker = read_seed_marker(session) or {}

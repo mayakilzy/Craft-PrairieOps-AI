@@ -17,6 +17,16 @@ from api.app.config import Settings
 from api.app.main import create_app
 
 
+@pytest.fixture(autouse=True)
+def _clear_injected_clock():
+    """The demo clock is process-global: never leak an injected time into
+    the next test, whatever happened above."""
+    from api.app import clock
+
+    yield
+    clock.clear()
+
+
 def run_migrations(database_url: str) -> None:
     """Apply migrations to the given URL using the real alembic stack."""
     import os
@@ -84,3 +94,15 @@ def client(migrated_db) -> TestClient:
 def seeded_client(seeded_db) -> TestClient:
     """API client against a migrated and seeded demo database."""
     return make_client(seeded_db)
+
+
+@pytest.fixture
+def operator_client(seeded_db) -> TestClient:
+    """Demo operator: a platform-admin session on the seeded demo database.
+
+    Review-01 Task 2: demo environment operations (reset, clock) require the
+    demo.manage permission; tests use this client for them.
+    """
+    client = make_client(seeded_db)
+    login(client, "U_PLATFORM")
+    return client

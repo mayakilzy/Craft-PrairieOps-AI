@@ -27,6 +27,58 @@ def test_record_survives_app_restart(seeded_db):
     assert id_before == id_after
 
 
+def test_upgrade_from_p01_0002_history(tmp_path):
+    """Review-01 final verification: an existing P00/P01 database (revision
+    p01_0002, already holding a grant with an idempotency key) upgrades to
+    head (p01_0003) without data loss."""
+    import os
+    from datetime import UTC, datetime
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    from api.app.db import create_session_factory
+    from api.app.modules.demo.seeding import seed_database
+    from api.app.modules.governance.models import ConsentGrant
+    from api.app.paths import repo_root
+
+    url = f"sqlite:///{tmp_path / 'upgrade.db'}"
+    os.environ["PRAIRIEOPS_DATABASE_URL"] = url
+    cfg = Config(str(REPO_ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(REPO_ROOT / "migrations"))
+
+    command.upgrade(cfg, "p01_0002")  # existing P01 history, pre-review-01
+    factory = create_session_factory(database_url=url)
+    with factory() as session:
+        seed_database(session, repo_root())
+        owner_org_id = session.execute(
+            text("SELECT id FROM organizations WHERE ref='FARM_A'")
+        ).scalar_one()
+        owner_user_id = session.execute(
+            text("SELECT id FROM app_users WHERE ref='U_FARM_A_OWNER'")
+        ).scalar_one()
+        session.add(
+            ConsentGrant(
+                id="legacy-grant-0001",
+                owner_org_id=owner_org_id,
+                purpose="SERVICE",
+                data_scope_json=('{"field_refs": ["F1"], "categories": ["request_summary"]}'),
+                effective_at=datetime.now(UTC),
+                state_version=1,
+                idempotency_key="legacy-key",
+                created_by_user_id=owner_user_id,
+            )
+        )
+        session.commit()
+
+    command.upgrade(cfg, "head")  # the corrective migration runs here
+
+    with factory() as session:
+        grant = session.get(ConsentGrant, "legacy-grant-0001")
+        assert grant is not None and grant.idempotency_key == "legacy-key"
+
+
 def test_seed_script_is_idempotent(seeded_db):
     """P00-T03: re-running scripts/seed.py does not duplicate records."""
     env = {"PRAIRIEOPS_DATABASE_URL": seeded_db, "PATH": "/usr/bin:/bin"}

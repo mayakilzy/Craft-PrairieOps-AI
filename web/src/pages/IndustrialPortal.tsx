@@ -148,8 +148,8 @@ function ReceivedGrantsPanel() {
                 <ul>
                   {open.items.map((i) => (
                     <li key={i.field_ref}>
-                      <strong>{i.field_ref}</strong> — {i.name} · {i.crop} ·{" "}
-                      {i.declared_area_ac} ac
+                      <strong>{i.field_ref}</strong> — {i.name ? `${i.name} · ` : ""}
+                      {i.crop} · {i.declared_area_ac} ac
                     </li>
                   ))}
                 </ul>

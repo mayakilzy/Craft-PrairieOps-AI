@@ -47,6 +47,11 @@ def record_event(
     return event
 
 
-def idempotent_event_id(key: str, action: str) -> str:
-    """Deterministic event id for an idempotency key + action pair."""
-    return hashlib.sha256(f"{key}:{action}".encode()).hexdigest()[:48]
+def idempotent_event_id(key: str, action: str, org_id: str) -> str:
+    """Deterministic event id, scoped to (key, action, organization).
+
+    The org scope is part of the id so the same key reused by different
+    tenants never collides — one tenant's retry can never suppress or
+    reveal another tenant's audit event.
+    """
+    return hashlib.sha256(f"{key}:{action}:{org_id}".encode()).hexdigest()[:48]

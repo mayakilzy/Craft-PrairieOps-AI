@@ -57,6 +57,9 @@ function SessionExpiredBanner() {
 
 function Shell() {
   const { me } = useAuth();
+  // Identity of the active tenant view: changes on login, org switch and
+  // logout; used as a React key so org-scoped routes remount cleanly.
+  const orgKey = me ? `${me.user.ref}@${me.org.ref}` : "anonymous";
   return (
     <div className="app">
       <a className="skip-link" href="#main">
@@ -94,11 +97,17 @@ function Shell() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
+          {/*
+            Org-scoped routes are keyed by the active organization (review-01
+            Task 4): switching orgs or losing the session remounts them, so
+            the previous organization's data can never stay on screen and no
+            stale in-flight response can repopulate it.
+          */}
           <Route
             path="/farm"
             element={
               <RequireAuth>
-                <FarmPortal />
+                <FarmPortal key={`farm-${orgKey}`} />
               </RequireAuth>
             }
           />
@@ -106,11 +115,14 @@ function Shell() {
             path="/governance"
             element={
               <RequireAuth>
-                <GovernancePage />
+                <GovernancePage key={`gov-${orgKey}`} />
               </RequireAuth>
             }
           />
-          <Route path="/industrial" element={<IndustrialPortal />} />
+          <Route
+            path="/industrial"
+            element={<IndustrialPortal key={`ind-${orgKey}`} />}
+          />
           <Route path="/regional" element={<RegionalPortal />} />
           <Route path="/robotics" element={<RoboticsLab />} />
           <Route

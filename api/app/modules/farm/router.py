@@ -106,14 +106,19 @@ def get_field(
     check_permission(ctx, "farm.read")
     factory = request.app.state.session_factory
     with factory() as session:
+        # Ownership constraint in the query itself: another tenant's id
+        # matches no row at all, so the generic 404 discloses nothing
+        # (review-01 Task 6).
         row = session.execute(
             select(Field, Organization, Season)
             .join(Organization, Organization.id == Field.owner_org_id)
             .join(Season, Season.id == Field.season_id)
-            .where((Field.id == field_id) | (Field.ref == field_id))
+            .where(
+                (Field.id == field_id) | (Field.ref == field_id),
+                Field.owner_org_id == ctx.org.id,
+            )
         ).first()
-        # Generic 404 for another tenant's field: no leak that it exists.
-        if row is None or row[0].owner_org_id != ctx.org.id:
+        if row is None:
             raise ApiError(404, "not_found", "Field not found.")
         item = _field_item(row[0], row[1], row[2])
     return item

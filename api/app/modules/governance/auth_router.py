@@ -92,6 +92,7 @@ def login(body: LoginBody, request: Request, response: Response) -> dict:
             samesite="lax",
             path="/",
             max_age=settings.session_ttl_minutes * 60,
+            secure=settings.cookies_secure,
         )
         response.set_cookie(
             key=security.CSRF_COOKIE,
@@ -100,6 +101,7 @@ def login(body: LoginBody, request: Request, response: Response) -> dict:
             samesite="lax",
             path="/",
             max_age=settings.session_ttl_minutes * 60,
+            secure=settings.cookies_secure,
         )
         return {
             "user": {"ref": user.ref, "display_name": user.display_name},
@@ -110,7 +112,15 @@ def login(body: LoginBody, request: Request, response: Response) -> dict:
 
 
 @router.post("/logout")
-def logout(request: Request, response: Response) -> dict:
+def logout(
+    request: Request,
+    response: Response,
+    _: None = Depends(verify_csrf),
+) -> dict:
+    """Logout is a state-changing authenticated action: CSRF applies, so a
+    forged cross-site request cannot end the victim's session (review-01
+    Task 6). The session may already be gone/expired — logout stays
+    idempotent and still clears the cookies."""
     ctx = _load_context(request)
     response.delete_cookie(security.SESSION_COOKIE, path="/")
     response.delete_cookie(security.CSRF_COOKIE, path="/")

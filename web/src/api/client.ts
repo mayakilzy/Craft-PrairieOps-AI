@@ -32,6 +32,19 @@ function toError(status: number, body: unknown): ApiError {
   );
 }
 
+/**
+ * A 401 anywhere (except the auth probe itself) means the session is gone.
+ * The auth context listens for this event and clears identity + protected
+ * state; each view does not have to detect it individually.
+ */
+export const UNAUTHORIZED_EVENT = "prairieops:unauthorized";
+
+function notifyUnauthorized(path: string, status: number): void {
+  if (status === 401 && path !== "/api/v1/auth/me" && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
+}
+
 async function parse(res: Response): Promise<unknown> {
   return res.json().catch(() => null);
 }
@@ -44,7 +57,10 @@ export async function apiGet<T>(path: string): Promise<T> {
     throw new ApiError(0, "network_error", "Could not reach the API.");
   }
   const body = await parse(res);
-  if (!res.ok) throw toError(res.status, body);
+  if (!res.ok) {
+    notifyUnauthorized(path, res.status);
+    throw toError(res.status, body);
+  }
   return body as T;
 }
 
@@ -73,6 +89,9 @@ export async function apiSend<T>(
     throw new ApiError(0, "network_error", "Could not reach the API.");
   }
   const body = await parse(res);
-  if (!res.ok) throw toError(res.status, body);
+  if (!res.ok) {
+    notifyUnauthorized(path, res.status);
+    throw toError(res.status, body);
+  }
   return body as T;
 }

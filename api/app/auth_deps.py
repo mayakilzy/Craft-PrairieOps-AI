@@ -40,7 +40,16 @@ def _load_context(request: Request) -> AuthContext | None:
         user = session.get(AppUser, row.user_id)
         if user is None or not user.is_active:
             return None
+        # Demo personas are confined to the demo environment: an existing
+        # demo session must not survive when demo mode is turned off
+        # (review-01 Task 2/6). Sessions of non-synthetic users (a future
+        # production path) are unaffected.
+        if not request.app.state.settings.demo_mode and user.origin == "SYNTHETIC":
+            return None
         org = session.get(Organization, row.active_org_id)
+        # Missing/deleted organization context fails safely: no context.
+        if org is None:
+            return None
         membership = (
             session.query(Membership)
             .filter(
@@ -50,7 +59,7 @@ def _load_context(request: Request) -> AuthContext | None:
             )
             .one_or_none()
         )
-        if org is None or membership is None:
+        if membership is None:
             return None
         # Detach a stable snapshot; handlers open their own sessions.
         session.expunge_all()

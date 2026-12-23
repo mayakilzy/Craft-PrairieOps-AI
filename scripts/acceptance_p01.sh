@@ -112,18 +112,22 @@ else
     echo "PASS: sanitized projection exposes no geometry"
 fi
 VIEW_B=$(curl -s -b "$JAR_B" "$BASE/api/v1/governance/consent/$GRANT_ID/data")
-expect "other-provider-denied" "$VIEW_B" 'forbidden'
+expect "other-provider-denied-non-disclosing" "$VIEW_B" 'not_found'
 RECEIVED=$(curl -s -b "$JAR_P" "$BASE/api/v1/governance/consent/received")
 expect "received-panel" "$RECEIVED" '"owner_org":{"ref":"FARM_A"'
 
 note "T04 — inject clock past expiry, then revoke a fresh grant"
-CLOCK_SET=$(curl -s -H 'Content-Type: application/json' -d '{"now":"2027-07-01T00:00:00+00:00"}' "$BASE/api/v1/demo/clock")
+# The demo clock is a demo-operator operation (review-01 Task 2): the
+# platform admin session sets it; a time jump also expires that session,
+# so the operator re-signs-in before clearing.
+CLOCK_SET=$(curl -s -b "$JAR_S" -H "X-CSRF-Token: $(csrf "$JAR_S")" -H 'Content-Type: application/json' -d '{"now":"2027-07-01T00:00:00+00:00"}' "$BASE/api/v1/demo/clock")
 expect "demo-clock-injected" "$CLOCK_SET" '"injected":true'
 # provider re-signs-in under the advanced clock, then access must be denied:
 rm -f "$JAR_P"; login "$JAR_P" U_IND_A_DISPATCH > /dev/null
 EXPIRED=$(curl -s -b "$JAR_P" "$BASE/api/v1/governance/consent/$GRANT_ID/data")
 expect "expired-grant-denied" "$EXPIRED" 'consent_expired'
-curl -s -X DELETE "$BASE/api/v1/demo/clock" > /dev/null
+rm -f "$JAR_S"; login "$JAR_S" U_PLATFORM > /dev/null
+curl -s -b "$JAR_S" -X DELETE -H "X-CSRF-Token: $(csrf "$JAR_S")" "$BASE/api/v1/demo/clock" > /dev/null
 # fresh grant + revoke with correct version:
 rm -f "$JAR_P"; login "$JAR_P" U_IND_A_DISPATCH > /dev/null
 CREATE2=$(curl -s -b "$JAR_A" -H "X-CSRF-Token: $(csrf "$JAR_A")" -H 'Content-Type: application/json' \

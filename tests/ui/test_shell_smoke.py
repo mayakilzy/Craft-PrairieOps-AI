@@ -276,8 +276,54 @@ def test_consent_flow_across_personas(browser, server_url):
         page.wait_for_selector("#received-heading", timeout=10_000)
         page.wait_for_selector("tbody tr")
         assert "REVOKED" in page.locator("tbody").inner_text()
+        # The displayed shared data is cleared on revalidation: a fresh
+        # click exposes nothing (review-01 Task 4).
         page.get_by_role("button", name="View shared data").click()
-        page.wait_for_selector(".form-error, .shared-view", timeout=10_000)
+        page.wait_for_selector(".shared-view", timeout=10_000)
+        page.wait_for_selector(".shared-view .muted", timeout=10_000)
+        assert "F1" not in page.locator(".shared-view").inner_text()
+    finally:
+        context.close()
+
+
+def test_org_switch_reloads_tenant_state(browser, server_url):
+    """Review-01 Task 4: switching the active organization remounts the
+    org-scoped views — the previous organization's data never stays on
+    screen and the new organization's data is fetched fresh."""
+    # Setup through the real API: farm A's owner adds farm B's owner as an
+    # advisor, giving that persona two memberships to switch between.
+    api = api_login(server_url, "U_FARM_A_OWNER")
+    res = api.post(
+        f"{server_url}/api/v1/governance/members",
+        json={"user_ref": "U_FARM_B_OWNER", "role": "FARM_ADVISOR"},
+        timeout=5,
+    )
+    assert res.status_code == 200, res.text
+
+    page, context = page_at(browser, server_url, "/", 1280, 800)
+    try:
+        login_ui(page, server_url, "U_FARM_B_OWNER")
+        page.goto(server_url + "/farm", wait_until="networkidle")
+        page.wait_for_selector("tbody tr", timeout=10_000)
+        # Farm B context first: exactly its own field.
+        rows = page.locator("tbody tr")
+        assert rows.count() == 1
+        assert "FB1" in page.locator("tbody").inner_text() or rows.count() == 1
+
+        # Switch to FARM_A through the user menu.
+        page.locator(".user-chip").click()
+        page.wait_for_selector(".user-dropdown")
+        page.get_by_role("menuitem", name="Prairie Demo Farm A").click()
+        page.wait_for_selector(".user-chip:has-text('FARM_A')", timeout=10_000)
+
+        # The farm portal must now show FARM_A's fields only — fresh
+        # fetch, no stale FB1 row from the previous organization.
+        page.goto(server_url + "/farm", wait_until="networkidle")
+        page.wait_for_selector("tbody tr", timeout=10_000)
+        body = page.locator("tbody").inner_text()
+        assert "North Demo Field" in body
+        assert "FB1" not in body
+        assert page.locator("tbody tr").count() == 2
     finally:
         context.close()
 

@@ -127,7 +127,9 @@ class TestConsentedDataView:
         assert res.status_code == 200, res.text[:300]
         return res.json()["id"]
 
-    def test_recipient_sees_sanitized_projection_only(self, farm_a, farm_a_headers):
+    def test_request_summary_projection_is_minimal(self, farm_a, farm_a_headers):
+        """Review-01 Task 3: request_summary carries the minimum service
+        scope — the human-readable field name is NOT part of it."""
         grant_id = self._grant_and_provider(farm_a, farm_a_headers)
         provider = _provider_client(farm_a)
         res = provider.get(f"/api/v1/governance/consent/{grant_id}/data")
@@ -135,9 +137,18 @@ class TestConsentedDataView:
         body = res.json()
         assert [i["field_ref"] for i in body["items"]] == ["F1"]
         item = body["items"][0]
-        # Minimum fields only — never geometry or owner details:
-        assert set(item) == {"field_ref", "name", "crop", "declared_area_ac"}
+        assert set(item) == {"field_ref", "crop", "declared_area_ac"}
+        assert "name" not in item
         assert "geometry" not in item
+
+    def test_field_summary_adds_the_field_name(self, farm_a, farm_a_headers):
+        """field_summary additionally exposes the human-readable name."""
+        grant_id = self._grant_and_provider(farm_a, farm_a_headers, categories=["field_summary"])
+        provider = _provider_client(farm_a)
+        body = provider.get(f"/api/v1/governance/consent/{grant_id}/data").json()
+        item = body["items"][0]
+        assert set(item) == {"field_ref", "name", "crop", "declared_area_ac"}
+        assert item["name"] == "North Demo Field"
 
     def test_ungranted_field_never_appears(self, farm_a, farm_a_headers):
         """T03: a grant for F1 does not expose F2 through the same view."""
@@ -147,29 +158,44 @@ class TestConsentedDataView:
         refs = [i["field_ref"] for i in body["items"]]
         assert refs == ["F1"]
 
-    def test_other_provider_is_denied(self, farm_a, farm_a_headers):
-        """T03: IND_B is not the recipient of FARM_A's grant to IND_A."""
+    def test_other_provider_is_denied_non_disclosing(self, farm_a, farm_a_headers):
+        """T03 + review-01 Task 3: IND_B is not the recipient — the response
+        is a generic 404 that does not reveal the grant exists."""
         grant_id = self._grant_and_provider(farm_a, farm_a_headers)
         other = make_client(farm_a.app.state.settings.database_url)
         login(other, "U_IND_B_ADMIN")
         res = other.get(f"/api/v1/governance/consent/{grant_id}/data")
-        assert res.status_code == 403
+        assert res.status_code == 404
+        assert res.json()["error"]["code"] == "not_found"
+        assert "items" not in res.json()
+        # Same answer as for a grant that really does not exist:
+        assert other.get("/api/v1/governance/consent/none/data").status_code == 404
+
+    def test_owner_view_requires_consent_read(self, farm_a, farm_a_headers):
+        """Review-01 Task 3: reading what your org shares needs consent.read;
+        the farm operator gets the non-disclosing 404."""
+        grant_id = self._grant_and_provider(farm_a, farm_a_headers)
+        operator = make_client(farm_a.app.state.settings.database_url)
+        login(operator, "U_FARM_A_OPERATOR")
+        res = operator.get(f"/api/v1/governance/consent/{grant_id}/data")
+        assert res.status_code == 404
         assert "items" not in res.json()
 
     def test_purpose_must_be_service_for_recipient_view(self, farm_a, farm_a_headers):
-        """T03: regional-aggregation and training grants authorize no service view."""
+        """T03: regional-aggregation and training grants authorize no service
+        view; the provider is not a party to them at all."""
         grant_id = self._grant_and_provider(
             farm_a, farm_a_headers, purpose="REGIONAL_AGG", recipient_org_ref=None, expires_at=None
         )
         provider = _provider_client(farm_a)
         res = provider.get(f"/api/v1/governance/consent/{grant_id}/data")
-        assert res.status_code == 403
+        assert res.status_code == 404
 
         grant_id = self._grant_and_provider(
             farm_a, farm_a_headers, purpose="TRAINING", recipient_org_ref=None, expires_at=None
         )
         res = provider.get(f"/api/v1/governance/consent/{grant_id}/data")
-        assert res.status_code == 403
+        assert res.status_code == 404
 
     def test_owner_always_sees_own_grant(self, farm_a, farm_a_headers):
         grant_id = self._grant_and_provider(farm_a, farm_a_headers)
@@ -184,14 +210,18 @@ class TestConsentedDataView:
 
 
 class TestExpiryAndRevoke:
-    def test_expired_grant_denies_immediately(self, farm_a, farm_a_headers):
+    def test_expired_grant_denies_immediately(self, farm_a, farm_a_headers, operator_client):
         """T04: advancing the injected clock past expiry blocks access at once."""
         res = _create(farm_a, farm_a_headers, expires_at="2027-06-01T00:00:00+00:00")
         grant_id = res.json()["id"]
         provider = _provider_client(farm_a)
         assert provider.get(f"/api/v1/governance/consent/{grant_id}/data").status_code == 200
 
-        farm_a.post("/api/v1/demo/clock", json={"now": "2027-07-01T00:00:00+00:00"})
+        # Clock injection is a demo-operator operation (review-01 Task 2).
+        op = {"X-CSRF-Token": operator_client.cookies.get("prairieops_csrf")}
+        operator_client.post(
+            "/api/v1/demo/clock", json={"now": "2027-07-01T00:00:00+00:00"}, headers=op
+        )
         try:
             # The time jump also expires existing sessions (honest clock
             # semantics); the provider signs in again under the new time.
@@ -200,7 +230,12 @@ class TestExpiryAndRevoke:
             assert denied.status_code == 403
             assert denied.json()["error"]["code"] == "consent_expired"
         finally:
-            farm_a.delete("/api/v1/demo/clock")
+            # The operator re-signs-in under the injected time, then clears.
+            login(operator_client, "U_PLATFORM")
+            operator_client.delete(
+                "/api/v1/demo/clock",
+                headers={"X-CSRF-Token": operator_client.cookies.get("prairieops_csrf")},
+            )
 
         # After clearing the clock the grant is valid again (time moved back):
         assert provider.get(f"/api/v1/governance/consent/{grant_id}/data").status_code == 200

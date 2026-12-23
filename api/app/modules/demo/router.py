@@ -1,10 +1,16 @@
 """Demo endpoints: personas for the demo login helper, status, clock, reset.
 
-P01: the persona listing feeds the demo sign-in helper only and is disabled
-outside demo mode (P01-T06). The demo clock makes consent expiry testable
-end-to-end (P01-T04). Reset stays confined to a demo-seeded database and
-additionally clears sessions, consents, audit events, data requests and
-the clock override.
+Security posture after review-01 Task 2/6:
+- persona listing stays available to the demo sign-in helper (demo mode
+  only) but lists SYNTHETIC users only — never any other record type;
+- the demo clock and the demo reset are environment operations: they
+  require an authenticated session whose role carries `demo.manage`
+  (platform admin), plus the CSRF token for state-changing calls, and are
+  additionally confined to demo mode;
+- demo sessions (synthetic users) are rejected entirely when demo mode is
+  off (auth_deps), so no demo operation survives that switch;
+- the reset deletes only SYNTHETIC demo rows — non-synthetic records in
+  an accidentally mixed database are left untouched.
 """
 
 from datetime import datetime as dt_datetime
@@ -14,6 +20,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from ... import clock
+from ...auth_deps import AuthContext, _load_context, verify_csrf
 from ...errors import ApiError
 from ...paths import repo_root
 from ...provenance import DEMO_SEED_ORIGIN, DEMO_SEED_SOURCE
@@ -39,6 +46,26 @@ def _require_demo_mode(request: Request) -> None:
         raise ApiError(403, "demo_disabled", "Demo access is disabled outside demo mode.")
 
 
+def _require_demo_operator(request: Request, *, csrf: bool) -> AuthContext:
+    """Demo environment operations need a signed-in demo operator.
+
+    Simplest reliable policy compatible with the current architecture: the
+    platform admin (SYSTEM org, `demo.manage` permission) operates the
+    demo environment. Checks run in a stable order — demo-mode availability,
+    authentication, permission, then CSRF — so each caller gets the most
+    meaningful code (review-01 Task 2).
+    """
+    _require_demo_mode(request)
+    ctx = _load_context(request)
+    if ctx is None:
+        raise ApiError(401, "session_invalid", "Sign-in required.")
+    if "demo.manage" not in ctx.permissions:
+        raise ApiError(403, "forbidden", "Your role does not permit this action.")
+    if csrf:
+        verify_csrf(request)
+    return ctx
+
+
 @router.get("/personas")
 def list_personas(request: Request) -> dict:
     _require_demo_mode(request)
@@ -48,6 +75,8 @@ def list_personas(request: Request) -> dict:
             select(AppUser, Membership, Organization)
             .join(Membership, Membership.user_id == AppUser.id)
             .join(Organization, Organization.id == Membership.org_id)
+            # Only intended synthetic demo records are ever exposed.
+            .where(AppUser.origin == DEMO_SEED_ORIGIN.value)
             .order_by(Organization.ref, Membership.role)
         ).all()
         personas: dict[str, dict] = {}
@@ -102,9 +131,12 @@ class ClockBody(BaseModel):
 
 
 @router.post("/clock")
-def set_demo_clock(request: Request, body: ClockBody) -> dict:
-    """Advance the demo clock (demo mode only) for expiry testing (P01-T04)."""
-    _require_demo_mode(request)
+def set_demo_clock(
+    request: Request,
+    body: ClockBody,
+) -> dict:
+    """Advance the demo clock (demo operator only) for expiry testing (P01-T04)."""
+    _require_demo_operator(request, csrf=True)
     try:
         value = dt_datetime.fromisoformat(body.now.replace("Z", "+00:00"))
     except ValueError as exc:
@@ -117,19 +149,20 @@ def set_demo_clock(request: Request, body: ClockBody) -> dict:
 
 @router.get("/clock")
 def get_demo_clock(request: Request) -> dict:
-    _require_demo_mode(request)
+    _require_demo_operator(request, csrf=False)
     return {"clock_now": clock.utcnow().isoformat(), "injected": clock.is_injected()}
 
 
 @router.delete("/clock")
 def clear_demo_clock(request: Request) -> dict:
-    _require_demo_mode(request)
+    _require_demo_operator(request, csrf=True)
     clock.clear()
     return {"clock_now": clock.utcnow().isoformat(), "injected": False}
 
 
 @router.post("/reset")
 def reset(request: Request) -> dict:
+    _require_demo_operator(request, csrf=True)
     factory = request.app.state.session_factory
     try:
         with factory() as session:

@@ -9,8 +9,12 @@ Consent model (CONTRACTS §2/§3):
   TRAINING are separate purpose-scoped grants — one never implies another;
 - expiry/revocation are enforced at access time, never only in the UI;
 - revoke with a stale state_version returns 409 and changes nothing (P01-T05);
-- Idempotency-Key retries return the original grant and do not duplicate
-  audit events (P01-T06).
+- Idempotency-Key retries are scoped to (owner organization, key) — an
+  identical retry returns the original grant without duplicating audit
+  events, a different payload with the same key conflicts (409), and a
+  key reused by another tenant never crosses the tenant boundary
+  (review-01 Task 1; enforced by the (owner_org_id, idempotency_key)
+  unique index).
 """
 
 import datetime as dt
@@ -20,6 +24,7 @@ import uuid
 from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from ... import clock
 from ...auth_deps import AuthContext, get_auth_context, require_permission, verify_csrf
@@ -149,6 +154,80 @@ def list_received_grants(
     }
 
 
+def _scope_fingerprint(
+    *,
+    purpose: str,
+    recipient_org_id: str | None,
+    field_refs: list[str],
+    categories: list[str],
+    expires_at: dt.datetime | None,
+) -> str:
+    """Canonical fingerprint of a grant's client-specified payload.
+
+    effective_at is server-derived (creation time) and intentionally
+    excluded, so a genuine retry a moment later still matches.
+    """
+    return json.dumps(
+        {
+            "purpose": purpose,
+            "recipient_org_id": recipient_org_id,
+            "field_refs": sorted(field_refs),
+            "categories": sorted(categories),
+            "expires_at": expires_at.isoformat() if expires_at else None,
+        },
+        sort_keys=True,
+    )
+
+
+def _grant_fingerprint(grant: ConsentGrant) -> str:
+    scope = json.loads(grant.data_scope_json)
+    expires = grant.expires_at
+    return _scope_fingerprint(
+        purpose=grant.purpose,
+        recipient_org_id=grant.recipient_org_id,
+        field_refs=scope.get("field_refs", []),
+        categories=scope.get("categories", []),
+        expires_at=clock.as_utc(expires) if expires else None,
+    )
+
+
+def _body_fingerprint(body: ConsentBody, recipient_org_id: str | None) -> str:
+    expires = body.expires_at
+    return _scope_fingerprint(
+        purpose=body.purpose,
+        recipient_org_id=recipient_org_id,
+        field_refs=body.field_refs,
+        categories=body.categories,
+        expires_at=expires,
+    )
+
+
+def _idempotent_retry_response(session, existing: ConsentGrant, body: ConsentBody) -> dict:
+    """Same key + identical payload -> the original grant; else a 409 conflict.
+
+    The fingerprint uses the *request's* resolved recipient, never the
+    stored grant's, so a key reuse with a different recipient conflicts.
+    """
+    body_recipient_id: str | None = None
+    if body.purpose == ConsentPurpose.SERVICE and body.recipient_org_ref:
+        body_recipient = session.scalar(
+            select(Organization).where(Organization.ref == body.recipient_org_ref)
+        )
+        # An unresolvable recipient can never match a stored grant.
+        body_recipient_id = body_recipient.id if body_recipient is not None else "__unresolved__"
+    if _grant_fingerprint(existing) != _body_fingerprint(body, body_recipient_id):
+        raise ApiError(
+            409,
+            "idempotency_conflict",
+            "This idempotency key was already used with a different request.",
+        )
+    owner = session.get(Organization, existing.owner_org_id)
+    recipient = (
+        session.get(Organization, existing.recipient_org_id) if existing.recipient_org_id else None
+    )
+    return _grant_payload(existing, owner, recipient)
+
+
 @router.post("/consent")
 def create_grant(
     body: ConsentBody,
@@ -186,19 +265,17 @@ def create_grant(
             )
 
     with factory() as session:
-        # Idempotent retry: the same key returns the original grant (P01-T06).
+        # Idempotent retries are scoped to (owner org, key): another
+        # tenant's grant with the same key is invisible here (review Task 1).
         if idempotency_key:
             existing = session.scalar(
-                select(ConsentGrant).where(ConsentGrant.idempotency_key == idempotency_key)
+                select(ConsentGrant).where(
+                    ConsentGrant.owner_org_id == ctx.org.id,
+                    ConsentGrant.idempotency_key == idempotency_key,
+                )
             )
             if existing is not None:
-                owner = session.get(Organization, existing.owner_org_id)
-                recipient = (
-                    session.get(Organization, existing.recipient_org_id)
-                    if existing.recipient_org_id
-                    else None
-                )
-                return _grant_payload(existing, owner, recipient)
+                return _idempotent_retry_response(session, existing, body)
 
         recipient = None
         if body.purpose == ConsentPurpose.SERVICE:
@@ -251,9 +328,28 @@ def create_grant(
                 "field_count": len(body.field_refs),
             },
             event_id=(
-                idempotent_event_id(idempotency_key, "consent.created") if idempotency_key else None
+                idempotent_event_id(idempotency_key, "consent.created", ctx.org.id)
+                if idempotency_key
+                else None
             ),
         )
+        try:
+            # Flush first: a concurrent retry with the same scoped key hits
+            # the unique index here instead of silently duplicating (Task 1).
+            session.flush()
+        except IntegrityError:
+            session.rollback()
+            if not idempotency_key:
+                raise
+            winner = session.scalar(
+                select(ConsentGrant).where(
+                    ConsentGrant.owner_org_id == ctx.org.id,
+                    ConsentGrant.idempotency_key == idempotency_key,
+                )
+            )
+            if winner is None:
+                raise
+            return _idempotent_retry_response(session, winner, body)
         session.commit()
         owner = session.get(Organization, ctx.org.id)
         return _grant_payload(grant, owner, recipient)
@@ -288,7 +384,8 @@ def revoke_grant(
         # (the audit event with the deterministic id exists) — report state.
         if idempotency_key:
             prior_event = session.get(
-                AuditEvent, idempotent_event_id(idempotency_key, f"consent.revoked:{grant.id}")
+                AuditEvent,
+                idempotent_event_id(idempotency_key, f"consent.revoked:{grant.id}", ctx.org.id),
             )
             if prior_event is not None:
                 return _current_state()
@@ -321,7 +418,7 @@ def revoke_grant(
             target_ref=grant.id,
             details={"state_version": grant.state_version},
             event_id=(
-                idempotent_event_id(idempotency_key, f"consent.revoked:{grant.id}")
+                idempotent_event_id(idempotency_key, f"consent.revoked:{grant.id}", ctx.org.id)
                 if idempotency_key
                 else None
             ),
@@ -343,9 +440,17 @@ def consented_data(
     """The scoped, sanitized projection — never a raw farm query.
 
     Access rules (enforced here, at access time):
-    the owner org always sees what it shares; the named recipient may see it
-    only for SERVICE grants with the consented.read permission; everyone else
-    is denied. Expired/revoked/pending grants deny with a specific code.
+    the owner org may inspect what it shares (requires consent.read); the
+    named recipient may read it only for SERVICE grants with the
+    consented.read permission; anyone else gets a generic 404 that does
+    not disclose the grant exists. Expired/revoked/pending grants deny
+    authorized parties with a specific code and expose no farm data.
+
+    Category enforcement (review-01 Task 3): the projection carries only
+    what the granted categories permit. `request_summary` (service scope)
+    exposes the stable field ref, crop and declared area; `field_summary`
+    additionally exposes the human-readable field name. Geometry, tenant
+    internals and ungranted field refs are never included.
     """
     factory = request.app.state.session_factory
     with factory() as session:
@@ -356,13 +461,14 @@ def consented_data(
         recipient = (
             session.get(Organization, grant.recipient_org_id) if grant.recipient_org_id else None
         )
-        is_owner = ctx.org.id == grant.owner_org_id
+        is_owner = ctx.org.id == grant.owner_org_id and "consent.read" in ctx.permissions
         is_recipient = (
             grant.recipient_org_id is not None
             and ctx.org.id == grant.recipient_org_id
             and grant.purpose == ConsentPurpose.SERVICE
+            and "consented.read" in ctx.permissions
         )
-        if not (is_owner or (is_recipient and "consented.read" in ctx.permissions)):
+        if not (is_owner or is_recipient):
             record_event(
                 session,
                 action="consent.access.denied",
@@ -373,9 +479,8 @@ def consented_data(
                 details={"reason": "not_authorized_party"},
             )
             session.commit()
-            raise ApiError(
-                403, "forbidden", "This consent grant does not authorize your organization."
-            )
+            # Non-disclosing: no hint that the grant exists at all.
+            raise ApiError(404, "not_found", "Consent grant not found.")
 
         status = _grant_status(grant)
         if status == "REVOKED":
@@ -387,7 +492,8 @@ def consented_data(
         else:
             deny = None
         if deny and not is_owner:
-            # Owner still sees its own record; access is what gets blocked.
+            # An authorized party blocked by lifecycle state: specific code,
+            # no farm data.
             record_event(
                 session,
                 action="consent.access.denied",
@@ -407,26 +513,34 @@ def consented_data(
             return payload
 
         scope = json.loads(grant.data_scope_json)
-        fields = list(
-            session.scalars(
-                select(FarmField)
-                .where(FarmField.owner_org_id == grant.owner_org_id)
-                .order_by(FarmField.ref)
-            )
-        )
         granted_refs = set(scope.get("field_refs", []))
-        # Sanitized projection: minimum fields only, never geometry or
-        # tenant-internal detail (DATA_GOVERNANCE.md §2).
-        items = [
-            {
+        categories = set(scope.get("categories", []))
+        # Query scoped in SQL: only the owner org's granted field refs.
+        fields = (
+            list(
+                session.scalars(
+                    select(FarmField)
+                    .where(
+                        FarmField.owner_org_id == grant.owner_org_id,
+                        FarmField.ref.in_(sorted(granted_refs)),
+                    )
+                    .order_by(FarmField.ref)
+                )
+            )
+            if granted_refs
+            else []
+        )
+        # Sanitized, category-driven projection (see docstring).
+        items = []
+        for field in fields:
+            item = {
                 "field_ref": field.ref,
-                "name": field.name,
                 "crop": field.crop_code,
                 "declared_area_ac": float(field.declared_area_ac),
             }
-            for field in fields
-            if field.ref in granted_refs
-        ]
+            if "field_summary" in categories:
+                item["name"] = field.name
+            items.append(item)
         record_event(
             session,
             action="consent.accessed",
@@ -434,7 +548,11 @@ def consented_data(
             actor_user_id=ctx.user.id,
             target_type="consent_grant",
             target_ref=grant_id,
-            details={"items_exposed": len(items), "as_owner": is_owner},
+            details={
+                "items_exposed": len(items),
+                "as_owner": is_owner,
+                "categories": sorted(categories),
+            },
         )
         session.commit()
         payload = _grant_payload(grant, owner, recipient)

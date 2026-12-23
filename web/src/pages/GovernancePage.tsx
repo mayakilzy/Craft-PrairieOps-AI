@@ -294,8 +294,8 @@ function ConsentSection() {
             <ul>
               {viewed.items.map((i) => (
                 <li key={i.field_ref}>
-                  <strong>{i.field_ref}</strong> — {i.name} · {i.crop} ·{" "}
-                  {i.declared_area_ac} ac (minimum fields only; no geometry)
+                  <strong>{i.field_ref}</strong> — {i.name ? `${i.name} · ` : ""}
+                  {i.crop} · {i.declared_area_ac} ac (minimum fields only; no geometry)
                 </li>
               ))}
             </ul>
