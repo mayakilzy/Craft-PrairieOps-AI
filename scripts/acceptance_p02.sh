@@ -114,12 +114,12 @@ expect "preview-valid-count" "$PREVIEW" '"valid_count":1'
 AFTER_PREVIEW=$(count_of "$(get "$JAR_A" /api/v1/farm/fields)")
 expect "preview-changed-nothing" "$BEFORE == $AFTER_PREVIEW" "$BEFORE == $AFTER_PREVIEW"
 
-COMMIT=$(post "$JAR_A" /api/v1/farm/import/commit "{\"format\":\"geojson\",\"content\":$(printf '%s' "$GEOJSON" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),\"mode\":\"atomic\",\"confirm\":true}")
+COMMIT=$(post "$JAR_A" /api/v1/farm/import/commit "{\"format\":\"geojson\",\"content\":$(printf '%s' "$GEOJSON" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),\"mode\":\"atomic\",\"confirm\":true,\"disposable_demo\":true}")
 expect "commit-creates-one" "$COMMIT" '"created":1'
 AFTER_COMMIT=$(count_of "$(get "$JAR_A" /api/v1/farm/fields)")
 expect "commit-landed-one-row" "before $BEFORE after $AFTER_COMMIT" "before $BEFORE after $((BEFORE + 1))"
 
-REPEAT=$(post "$JAR_A" /api/v1/farm/import/commit "{\"format\":\"geojson\",\"content\":$(printf '%s' "$GEOJSON" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),\"mode\":\"atomic\",\"confirm\":true}")
+REPEAT=$(post "$JAR_A" /api/v1/farm/import/commit "{\"format\":\"geojson\",\"content\":$(printf '%s' "$GEOJSON" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),\"mode\":\"atomic\",\"confirm\":true,\"disposable_demo\":true}")
 expect "repeat-source-recognized" "$(code_of "$REPEAT")" 'repeat_source'
 AFTER_REPEAT=$(count_of "$(get "$JAR_A" /api/v1/farm/fields)")
 expect "repeat-wrote-nothing" "$AFTER_COMMIT == $AFTER_REPEAT" "$AFTER_COMMIT == $AFTER_REPEAT"
@@ -128,7 +128,7 @@ CSV_MACHINES=$(printf 'ref,name,equipment_type,capabilities,rate_ac_per_h\nMCSV1
 CSV_BODY=$(printf '%s' "$CSV_MACHINES" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
 CSV_PREVIEW=$(post "$JAR_A" /api/v1/farm/import/preview "{\"format\":\"csv\",\"record_type\":\"machines\",\"content\":$CSV_BODY}")
 expect "csv-preview-valid" "$CSV_PREVIEW" '"valid_count":1'
-CSV_COMMIT=$(post "$JAR_A" /api/v1/farm/import/commit "{\"format\":\"csv\",\"record_type\":\"machines\",\"content\":$CSV_BODY,\"mode\":\"atomic\",\"confirm\":true}")
+CSV_COMMIT=$(post "$JAR_A" /api/v1/farm/import/commit "{\"format\":\"csv\",\"record_type\":\"machines\",\"content\":$CSV_BODY,\"mode\":\"atomic\",\"confirm\":true,\"disposable_demo\":true}")
 expect "csv-commit-creates" "$CSV_COMMIT" '"created":1'
 CSV_MACHINES_LIST=$(get "$JAR_A" /api/v1/farm/machines)
 expect "csv-machine-reloads" "$CSV_MACHINES_LIST" '"ref":"MCSV1"'
@@ -251,6 +251,34 @@ FINISH_F2=$(patch "$JAR_A" /api/v1/farm/tasks/F2 '{"completed_area_ac":40.0,"exp
 expect "task-finishes-to-done" "$FINISH_F2" '"status":"DONE"'
 BACK_TO_PENDING=$(patch "$JAR_A" /api/v1/farm/tasks/F2 '{"status":"PENDING","expected_version":3}')
 expect "done-cannot-return-to-pending" "$(code_of "$BACK_TO_PENDING")" 'invalid_transition'
+
+note "Review-02 — Task 1: geospatial correctness gaps"
+OFFSET_A='{"type":"Polygon","coordinates":[[[-106.700,52.000],[-106.680,52.000],[-106.680,52.010],[-106.700,52.010],[-106.700,52.000]]]}'
+OFFSET_B='{"type":"Polygon","coordinates":[[[-106.685,52.000],[-106.665,52.000],[-106.665,52.010],[-106.685,52.010],[-106.685,52.000]]]}'
+post "$JAR_A" /api/v1/farm/fields '{"ref":"FOFFSET_A","name":"Offset A","crop_code":"WHEAT","season_ref":"SEASON_2027","declared_area_ac":150.0,"geometry":'"$OFFSET_A"',"accept_overlap":true}' > /dev/null
+OFFSET_DUP=$(post "$JAR_A" /api/v1/farm/fields '{"ref":"FOFFSET_B","name":"Offset B","crop_code":"WHEAT","season_ref":"SEASON_2027","declared_area_ac":150.0,"geometry":'"$OFFSET_B"'}')
+expect "horizontally-offset-rectangles-overlap" "$(code_of "$OFFSET_DUP")" 'overlap_review_required'
+TINY=$(post "$JAR_A" /api/v1/farm/fields '{"ref":"FTINY","name":"Tiny","crop_code":"WHEAT","season_ref":"SEASON_2027","declared_area_ac":1.0,"geometry":{"type":"Polygon","coordinates":[[[-107.0,52.0],[-106.99999,52.0],[-106.99999,52.00001],[-107.0,52.00001],[-107.0,52.0]]]}}')
+expect "tiny-geometry-structured-rejection" "$(code_of "$TINY")" 'invalid_geometry'
+
+note "Review-02 — Task 2: demo-season reset and disposable imports"
+SEASON_R2=$(post "$JAR_A" /api/v1/farm/seasons '{"ref":"SEASON_R2","year":2028}')
+expect "demo-season-created" "$SEASON_R2" '"ref":"SEASON_R2"'
+FIELD_R2=$(post "$JAR_A" /api/v1/farm/fields '{"ref":"FR2","name":"Demo Season Field","crop_code":"WHEAT","season_ref":"SEASON_R2","declared_area_ac":95.0,"geometry":'"$GEOUPDATE_GEOMETRY"'}')
+expect "field-on-demo-season-created" "$FIELD_R2" '"ref":"FR2"'
+JAR_OP=$(mktemp)
+login "$JAR_OP" U_PLATFORM > /dev/null
+RESET_R2=$(post "$JAR_OP" /api/v1/demo/reset '{}')
+expect "demo-season-reset-succeeds" "$RESET_R2" '"counts"'
+login "$JAR_A" U_FARM_A_OWNER > /dev/null  # the reset invalidated sessions
+SEASONS_AFTER=$(get "$JAR_A" /api/v1/farm/seasons)
+if [[ "$SEASONS_AFTER" != *"SEASON_R2"* ]]; then
+    echo "PASS: demo season removed by reset"
+else
+    echo "FAIL: SEASON_R2 survived the reset"
+    FAILED=1
+fi
+login "$JAR_A" U_FARM_A_OWNER > /dev/null
 
 note "Result"
 if [[ "$FAILED" -eq 0 ]]; then

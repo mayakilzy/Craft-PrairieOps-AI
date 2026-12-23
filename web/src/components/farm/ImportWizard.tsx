@@ -68,6 +68,7 @@ export function ImportWizard({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ImportCommitResponse | null>(null);
   const [acceptOverlaps, setAcceptOverlaps] = useState(false);
+  const [disposableDemo, setDisposableDemo] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const key = format === "geojson" ? "geojson:fields" : `csv:${recordType}`;
@@ -109,6 +110,7 @@ export function ImportWizard({
         mode,
         confirm: true,
         accept_overlaps: acceptOverlaps,
+        disposable_demo: disposableDemo,
       };
       if (format === "csv") body.record_type = recordType;
       const data = await apiSend<ImportCommitResponse>(
@@ -315,6 +317,16 @@ export function ImportWizard({
             />{" "}
             I reviewed the same-season overlap warnings; the overlaps are
             intentional.
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={disposableDemo}
+              onChange={(e) => setDisposableDemo(e.target.checked)}
+            />{" "}
+            This file is synthetic demo material — mark the imported rows as
+            disposable demo data (without this the rows are ordinary records
+            that block the demo reset).
           </label>
           <p>
             <button

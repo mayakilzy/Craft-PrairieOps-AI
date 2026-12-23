@@ -34,6 +34,11 @@ MAX_POLYGONS_PER_FEATURE = 64
 # lon or lat is not a field (a ~550 km box at Prairie latitudes) — rejected
 # as malformed input long before any area math runs.
 MAX_BBOX_SPAN_DEG = 5.0
+# Persistence precision: computed acreage is stored rounded to 0.01 ac, so a
+# positive geometry smaller than that would persist as 0 and break area
+# comparisons — it is rejected with a structured error instead (review-02
+# case 4).
+MIN_COMPUTED_AREA_AC = 0.01
 
 
 @dataclass
@@ -248,6 +253,15 @@ def _rings_area_conflict(ring_a: list[list[float]], ring_b: list[list[float]]) -
     for p in ring_b:
         if _point_in_ring(p, ring_a):
             return True
+    # Segment-interior sample points: collinear-overlap configurations
+    # (offset rectangles sharing an edge direction) have no strictly-inside
+    # vertex, but the shared area is real (review-02 case 1).
+    for p in _ring_edge_midpoints(ring_a):
+        if _point_in_ring(p, ring_b):
+            return True
+    for p in _ring_edge_midpoints(ring_b):
+        if _point_in_ring(p, ring_a):
+            return True
     edges_b = [(ring_b[i], ring_b[i + 1]) for i in range(len(ring_b) - 1)]
     for i in range(len(ring_a) - 1):
         for eb in edges_b:
@@ -301,13 +315,17 @@ def validate_geometry(geometry: object, crs: str | None = None) -> GeometryResul
                 return res
         # Holes must lie inside their exterior ring and not overlap each
         # other — an outside or overlapping hole would silently distort the
-        # subtracted area (review-01 Task 2).
+        # subtracted area (review-01 Task 2). The centroid alone is not
+        # enough: a hole whose centroid is inside but whose boundary pokes
+        # outside is equally invalid (review-02 case 2) — every hole vertex
+        # and edge midpoint must be inside or on the exterior.
         exterior = rings[0]
         for hi, hole in enumerate(rings[1:]):
             hole_label = f"{label}[{hi + 1}]"
-            if not _point_in_ring(_ring_centroid(hole), exterior):
-                _error(res, hole_label, "Hole is not inside its exterior ring.")
-                return res
+            for p in list(hole) + _ring_edge_midpoints(hole):
+                if _ring_strictly_outside(p, exterior):
+                    _error(res, hole_label, "Hole is not inside its exterior ring.")
+                    return res
             for hj in range(hi):
                 other_hole = rings[1 + hj]
                 if _rings_area_conflict(hole, other_hole):
@@ -349,12 +367,25 @@ def validate_geometry(geometry: object, crs: str | None = None) -> GeometryResul
         )
         return res
 
+    computed_ac = round(total_area / _SQ_METERS_PER_ACRE, 2)
+    if computed_ac < MIN_COMPUTED_AREA_AC:
+        # Positive area that rounds to zero at persistence precision:
+        # a structured refusal, never a stored zero or an exception
+        # (review-02 case 4).
+        _error(
+            res,
+            "geometry",
+            f"Boundary area is smaller than the persistence precision of "
+            f"{MIN_COMPUTED_AREA_AC} ac ({computed_ac} ac) — supply a materially "
+            "larger boundary, or record the field without geometry.",
+        )
+        return res
     res.valid = True
     res.geometry = {
         "type": gtype,
         "coordinates": polygons if gtype == "MultiPolygon" else polygons[0],
     }
-    res.computed_area_ac = round(total_area / _SQ_METERS_PER_ACRE, 2)
+    res.computed_area_ac = computed_ac
     res.bbox = bbox
     res.centroid = _centroid_of(all_rings)
     return res
@@ -363,9 +394,23 @@ def validate_geometry(geometry: object, crs: str | None = None) -> GeometryResul
 def compare_area(
     declared_ac: float, computed_ac: float, tolerance_pct: float = DEFAULT_AREA_TOLERANCE_PCT
 ) -> dict:
-    """Declared vs computed acreage: both values retained, warning above tolerance."""
-    if declared_ac <= 0 or computed_ac <= 0:
-        raise ValueError("areas must be positive")
+    """Declared vs computed acreage: both values retained, warning above tolerance.
+
+    A non-positive computed value cannot be compared arithmetically; it is
+    reported as REVIEW_REQUIRED (unusable computed acreage) instead of
+    raising, so every caller stays structural (review-02 case 4).
+    """
+    if declared_ac <= 0:
+        raise ValueError("declared area must be positive")
+    if computed_ac <= 0:
+        return {
+            "declared_area_ac": round(declared_ac, 2),
+            "computed_area_ac": round(computed_ac, 2),
+            "difference_ac": round(computed_ac - declared_ac, 2),
+            "difference_pct": 100.0,
+            "tolerance_pct": tolerance_pct,
+            "status": "REVIEW_REQUIRED",
+        }
     diff = computed_ac - declared_ac
     pct = abs(diff) / declared_ac * 100.0
     return {
@@ -422,15 +467,56 @@ def _point_in_ring(point: list[float], ring: list[list[float]]) -> bool:
 
 
 def _point_in_geometry(point: list[float], geometry: dict) -> bool:
+    """Strictly interior point test: a point on any ring's boundary — the
+    exterior OR a hole — is not inside (review-02 case 3: a polygon lying
+    inside another field's hole touches that hole's boundary without
+    overlapping the surrounding field's material)."""
     polygons = (
         [geometry["coordinates"]] if geometry["type"] == "Polygon" else geometry["coordinates"]
     )
     for rings in polygons:
         if _point_in_ring(point, rings[0]) and not any(
-            _point_in_ring(point, hole) for hole in rings[1:]
+            _point_in_ring(point, hole) or _point_on_ring_boundary(point, hole)
+            for hole in rings[1:]
         ):
             return True
     return False
+
+
+def _ring_edge_midpoints(ring: list[list[float]]) -> list[list[float]]:
+    """Midpoints of a ring's edges — segment-interior sample points. These
+    catch collinear-overlap configurations (review-02 case 1: horizontally
+    offset rectangles sharing latitude edges) where no vertex is strictly
+    inside the other polygon and edges only touch without properly
+    crossing, yet the interiors genuinely share area."""
+    return [
+        [(ring[i][0] + ring[i + 1][0]) / 2.0, (ring[i][1] + ring[i + 1][1]) / 2.0]
+        for i in range(len(ring) - 1)
+    ]
+
+
+def _ring_strictly_outside(point: list[float], ring: list[list[float]]) -> bool:
+    """A point neither strictly inside the ring nor on its boundary."""
+    return not _point_in_ring(point, ring) and not _point_on_ring_boundary(point, ring)
+
+
+def _interior_probes(geometry: dict) -> list[list[float]]:
+    """Candidate interior sample points for one geometry: the exterior
+    ring's centroid plus the midpoints of the 'spokes' from that centroid
+    toward each exterior vertex. A probe only counts when it is strictly
+    interior to its OWN geometry — the plain flattened centroid of a
+    polygon with holes can fall inside its own hole, and a point there
+    belongs to neither the field nor its neighbour (review-02 case 3)."""
+    polygons = (
+        [geometry["coordinates"]] if geometry["type"] == "Polygon" else geometry["coordinates"]
+    )
+    probes: list[list[float]] = []
+    for rings in polygons:
+        center = _ring_centroid(rings[0])
+        probes.append(center)
+        for v in rings[0][:-1]:
+            probes.append([(center[0] + v[0]) / 2.0, (center[1] + v[1]) / 2.0])
+    return probes
 
 
 def geometries_overlap(a: dict, b: dict) -> bool:
@@ -439,23 +525,38 @@ def geometries_overlap(a: dict, b: dict) -> bool:
     Boundary-only contact (the classic adjacent quarter-sections sharing an
     edge) is explicitly not an overlap (review-01 Task 2): none of the
     vertices of one field falls inside the other, and shared edges touch
-    without properly crossing. Proper edge crossings, or any vertex or
-    centroid of one geometry falling inside the other, do indicate shared
-    area.
+    without properly crossing. Proper edge crossings, any vertex or edge
+    midpoint of one geometry falling inside the other, or an interior probe
+    of one strictly inside the other (duplicates, containment) do indicate
+    shared area. A polygon lying entirely inside another's hole overlaps
+    nothing even when it fills that hole exactly (review-02 case 3).
     """
     rings_a = _flatten_rings(a)
     rings_b = _flatten_rings(b)
-    # Strict containment either way (vertices + centroids).
+    # Boundary sample points (vertices, edge midpoints): a point of one
+    # geometry strictly inside the other's interior is shared area.
     for p in [pt for ring in rings_a for pt in ring][:MAX_POINTS_PER_RING]:
         if _point_in_geometry(p, b):
             return True
     for p in [pt for ring in rings_b for pt in ring][:MAX_POINTS_PER_RING]:
         if _point_in_geometry(p, a):
             return True
-    if _point_in_geometry(_centroid_of(rings_a), b):
-        return True
-    if _point_in_geometry(_centroid_of(rings_b), a):
-        return True
+    for ring in rings_a:
+        for p in _ring_edge_midpoints(ring):
+            if _point_in_geometry(p, b):
+                return True
+    for ring in rings_b:
+        for p in _ring_edge_midpoints(ring):
+            if _point_in_geometry(p, a):
+                return True
+    # Interior probes: must be strictly interior to their own geometry AND
+    # strictly interior to the other (catches duplicates and containment).
+    for p in _interior_probes(a):
+        if _point_in_geometry(p, a) and _point_in_geometry(p, b):
+            return True
+    for p in _interior_probes(b):
+        if _point_in_geometry(p, b) and _point_in_geometry(p, a):
+            return True
     # Proper edge crossings only — touching edges share no area.
     edges_b = [(ring[i], ring[i + 1]) for ring in rings_b for i in range(len(ring) - 1)]
     for ring in rings_a:

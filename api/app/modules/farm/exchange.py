@@ -30,7 +30,6 @@ from .models import Field, Machine, OperatorResource, Season, StorageTransport, 
 from .router import (
     _field_geometry,
     _field_row,
-    _is_demo,
     _overlaps_for_geometry,
     _parse_utc,
     _require_farm_org,
@@ -84,6 +83,13 @@ class ImportCommitBody(ImportPreviewBody):
     mode: str = "atomic"
     confirm: bool = False
     accept_overlaps: bool = False
+    # Explicit disposable-import acknowledgment (review-02 Task 2): only
+    # imports the caller declares as synthetic demo material are flagged
+    # demo (resettable). An import without this flag creates ordinary
+    # DERIVED rows that block a demo reset — fail closed: arbitrary or
+    # unknown real data is never classified as disposable just because
+    # demo mode happens to be enabled.
+    disposable_demo: bool = False
 
 
 class _RowError(Exception):
@@ -659,7 +665,7 @@ def import_commit(
                     details={"overlaps": [p["ref"] for p in overlapping]},
                 )
             created = [
-                _write_row(session, ctx, prepared, _is_demo(request))
+                _write_row(session, ctx, prepared, body.disposable_demo)
                 for prepared in analysis["valid"]
             ]
             result_rows = [{"ref": ref, "result": "created"} for ref in created]
@@ -675,7 +681,7 @@ def import_commit(
                 if prepared.get("overlaps") and not body.accept_overlaps:
                     result_rows.append({"ref": prepared["ref"], "result": "skipped_overlap_review"})
                     continue
-                _write_row(session, ctx, prepared, _is_demo(request))
+                _write_row(session, ctx, prepared, body.disposable_demo)
                 result_rows.append({"ref": prepared["ref"], "result": "created"})
                 written += 1
         session.add(

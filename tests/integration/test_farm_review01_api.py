@@ -696,15 +696,16 @@ class TestTask5LifecycleIntegrity:
                 ],
             }
         )
-        first = client.post(
-            "/api/v1/farm/import/commit",
-            json={"format": "geojson", "content": geojson, "mode": "atomic", "confirm": True},
-        )
+        payload = {
+            "format": "geojson",
+            "content": geojson,
+            "mode": "atomic",
+            "confirm": True,
+            "disposable_demo": True,
+        }
+        first = client.post("/api/v1/farm/import/commit", json=payload)
         assert first.status_code == 200
-        repeat = client.post(
-            "/api/v1/farm/import/commit",
-            json={"format": "geojson", "content": geojson, "mode": "atomic", "confirm": True},
-        )
+        repeat = client.post("/api/v1/farm/import/commit", json=payload)
         assert repeat.status_code == 409  # repeat source refused before reset
 
         operator = TestClient(app)
@@ -714,8 +715,5 @@ class TestTask5LifecycleIntegrity:
 
         login(client, "U_FARM_A_OWNER")
         client.headers.update({"X-CSRF-Token": client.cookies.get("prairieops_csrf")})
-        after_reset = client.post(
-            "/api/v1/farm/import/commit",
-            json={"format": "geojson", "content": geojson, "mode": "atomic", "confirm": True},
-        )
+        after_reset = client.post("/api/v1/farm/import/commit", json=payload)
         assert after_reset.status_code == 200  # markers cleared: replay works

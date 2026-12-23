@@ -202,6 +202,92 @@ class TestValidateGeometry:
         assert 380.0 < res.computed_area_ac < 425.0
 
 
+class TestReview02GeospatialGaps:
+    """Review-02 Task 1: the four correctness gaps, as specified."""
+
+    def test_horizontally_offset_rectangles_overlap(self):
+        """Case 1: identical latitude ranges, overlapping longitude ranges,
+        neither centroid inside the other — genuine positive-area
+        intersection that vertex/centroid/proper-crossing tests alone miss."""
+        a = validate_geometry(_rect(-106.700, 52.000, 0.020, 0.010))
+        b = validate_geometry(_rect(-106.685, 52.000, 0.020, 0.010))
+        assert a.valid and b.valid
+        assert geometries_overlap(a.geometry, b.geometry)
+
+    def test_offset_rectangles_as_multipolygon_parts_rejected(self):
+        """Case 1 equivalence: the same offset pair as MultiPolygon parts
+        would double-count the shared acreage — rejected."""
+        part_a = _rect(-106.700, 52.000, 0.020, 0.010)["coordinates"]
+        part_b = _rect(-106.685, 52.000, 0.020, 0.010)["coordinates"]
+        res = validate_geometry({"type": "MultiPolygon", "coordinates": [part_a, part_b]})
+        assert not res.valid
+        assert "double-count" in res.first_error
+
+    def test_offset_rectangles_as_overlapping_holes_rejected(self):
+        """Case 1 equivalence: the same offset pair as two holes would
+        double-subtract — rejected."""
+        exterior = _rect(0, 0, 0.04, 0.02)["coordinates"][0]
+        hole_a = _rect(0.005, 0.005, 0.015, 0.01)["coordinates"][0]
+        hole_b = _rect(0.015, 0.005, 0.015, 0.01)["coordinates"][0]
+        res = validate_geometry({"type": "Polygon", "coordinates": [exterior, hole_a, hole_b]})
+        assert not res.valid
+        assert "overlaps another hole" in res.first_error
+
+    def test_hole_extending_outside_exterior_rejected(self):
+        """Case 2: hole centroid inside the exterior, boundary outside."""
+        exterior = _rect(0, 0, 0.02, 0.02)["coordinates"][0]
+        poking_hole = [
+            [0.005, 0.010],
+            [0.030, 0.010],  # pokes outside the 0.02 exterior
+            [0.030, 0.015],
+            [0.005, 0.015],
+            [0.005, 0.010],
+        ]
+        res = validate_geometry({"type": "Polygon", "coordinates": [exterior, poking_hole]})
+        assert not res.valid
+        assert "not inside" in res.first_error
+
+    def test_polygon_inside_hole_is_not_an_overlap(self):
+        """Case 3: a polygon entirely inside another field's hole does not
+        overlap the surrounding field, even in boundary contact."""
+        big = _rect(0, 0, 0.02, 0.02)
+        hole = _rect(0.005, 0.005, 0.01, 0.01)
+        surrounding = validate_geometry(
+            {
+                "type": "Polygon",
+                "coordinates": [big["coordinates"][0], hole["coordinates"][0]],
+            }
+        )
+        assert surrounding.valid
+
+        # Filling the hole exactly (full boundary contact):
+        filling = validate_geometry(hole)
+        assert not geometries_overlap(filling.geometry, surrounding.geometry)
+
+        # Strictly inside the hole:
+        inner = validate_geometry(_rect(0.006, 0.006, 0.008, 0.008))
+        assert not geometries_overlap(inner.geometry, surrounding.geometry)
+
+        # Crossing the hole boundary into the surrounding material IS an
+        # overlap (still detected):
+        crossing = validate_geometry(_rect(0.005, 0.005, 0.012, 0.012))
+        assert geometries_overlap(crossing.geometry, surrounding.geometry)
+
+    def test_tiny_positive_geometry_rejected_structurally(self):
+        """Case 4: positive area below persistence precision (0.01 ac)
+        yields a structured validation error — never a stored zero or an
+        unhandled exception downstream."""
+        res = validate_geometry(_rect(0, 0, 0.00001, 0.00001))  # ~1.2 m²
+        assert not res.valid
+        assert "persistence precision" in res.first_error
+
+    def test_compare_area_nonpositive_computed_is_structural(self):
+        """Case 4 defense: a non-positive computed value compares as
+        REVIEW_REQUIRED instead of raising."""
+        out = compare_area(declared_ac=100.0, computed_ac=0.0)
+        assert out["status"] == "REVIEW_REQUIRED"
+
+
 class TestAreaComparison:
     def test_within_tolerance(self):
         out = compare_area(declared_ac=100.0, computed_ac=102.0)

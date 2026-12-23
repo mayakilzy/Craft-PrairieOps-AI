@@ -11,7 +11,7 @@ displayed locally via the farm's IANA timezone.
 
 import datetime as dt
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ...db import Base, TimestampMixin
@@ -40,9 +40,12 @@ class Season(TimestampMixin, Base):
     organization creates through the API are org-scoped (CONTRACTS §2)."""
 
     __tablename__ = "seasons"
+    # Organization-scoped reference uniqueness (review-02 Task 3),
+    # matching the p02_0005 composite index in the actual database.
+    __table_args__ = (Index("ix_seasons_org_ref", "org_id", "ref", unique=True),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    ref: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    ref: Mapped[str] = mapped_column(String(64))
     year: Mapped[int] = mapped_column(Integer)
     region_id: Mapped[str | None] = mapped_column(String(64))
     timezone: Mapped[str | None] = mapped_column(String(64))
@@ -58,9 +61,12 @@ class Season(TimestampMixin, Base):
 
 class Field(TimestampMixin, Base):
     __tablename__ = "fields"
+    # Organization-scoped reference uniqueness (review-02 Task 3),
+    # matching the p02_0005 composite index in the actual database.
+    __table_args__ = (Index("ix_fields_org_ref", "owner_org_id", "ref", unique=True),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    ref: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    ref: Mapped[str] = mapped_column(String(64))
     owner_org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
     season_id: Mapped[str] = mapped_column(ForeignKey("seasons.id"))
     name: Mapped[str] = mapped_column(String(200))
@@ -108,10 +114,13 @@ class Machine(TimestampMixin, Base):
     """Machinery with capability and productivity rate; units explicit (FARM-03)."""
 
     __tablename__ = "machines"
+    # Organization-scoped reference uniqueness (review-02 Task 3),
+    # matching the p02_0005 composite index in the actual database.
+    __table_args__ = (Index("ix_machines_org_ref", "org_id", "ref", unique=True),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
-    ref: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    ref: Mapped[str] = mapped_column(String(64))
     name: Mapped[str] = mapped_column(String(200))
     equipment_type: Mapped[str] = mapped_column(String(64))
     capabilities_json: Mapped[str] = mapped_column(Text)  # JSON list, e.g. ["HARVEST"]
@@ -131,10 +140,13 @@ class OperatorResource(TimestampMixin, Base):
     personal data is minimized: a display name and scheduling facts only."""
 
     __tablename__ = "operator_resources"
+    # Organization-scoped reference uniqueness (review-02 Task 3),
+    # matching the p02_0005 composite index in the actual database.
+    __table_args__ = (Index("ix_operator_resources_org_ref", "org_id", "ref", unique=True),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
-    ref: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    ref: Mapped[str] = mapped_column(String(64))
     name: Mapped[str] = mapped_column(String(200))
     capabilities_json: Mapped[str] = mapped_column(Text)
     max_scheduled_hours: Mapped[float] = mapped_column(Numeric(6, 2))
@@ -174,10 +186,13 @@ class StorageTransport(TimestampMixin, Base):
     """Storage/transport constraint (tonnes); plans must not exceed capacity."""
 
     __tablename__ = "storage_transport"
+    # Organization-scoped reference uniqueness (review-02 Task 3),
+    # matching the p02_0005 composite index in the actual database.
+    __table_args__ = (Index("ix_storage_transport_org_ref", "org_id", "ref", unique=True),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
-    ref: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    ref: Mapped[str] = mapped_column(String(64))
     kind: Mapped[str] = mapped_column(String(16))  # STORAGE | TRANSPORT
     name: Mapped[str] = mapped_column(String(200))
     capacity_tonnes: Mapped[float] = mapped_column(Numeric(10, 2))
@@ -196,11 +211,14 @@ class WorkTask(TimestampMixin, Base):
     and over-completion are rejected by the API (CONTRACTS §2)."""
 
     __tablename__ = "work_tasks"
+    # Organization-scoped reference uniqueness (review-02 Task 3),
+    # matching the p02_0005 composite index in the actual database.
+    __table_args__ = (Index("ix_work_tasks_org_ref", "org_id", "ref", unique=True),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
     field_id: Mapped[str] = mapped_column(ForeignKey("fields.id"), index=True)
-    ref: Mapped[str] = mapped_column(String(64), index=True)
+    ref: Mapped[str] = mapped_column(String(64))
     operation: Mapped[str] = mapped_column(String(32), default="HARVEST")
     required_area_ac: Mapped[float] = mapped_column(AREA)
     remaining_area_ac: Mapped[float] = mapped_column(AREA)

@@ -4,8 +4,32 @@
 **Active phase:** P02 — Farm digital twin (READY_FOR_REVIEW after corrective iteration review-01, branch `p02-farm-digital-twin`)
 **Status:** P00 + P01 APPROVED (merged `main` = `8eb7aa2` baseline with maintenance); P02 implemented + review-01 corrections, awaiting owner re-review
 **Last approved phase:** P01 (approved by Ayman, owner, 2026-12-23 — merged at `7c3a7de`, see PROGRESS.json)
-**P02 verification (review-01):** `python scripts/verify_phase.py P02` → exit 0, **8/8 steps, 277 tests passed** (30 unit, 189 integration, 29 UI, incl. forward-migration from p02_0004), acceptance P01 35/35 + **P02 66/66 PASS**
-**Next:** owner re-review of P02 (docs/reports/P02_REVIEW-01_2026-12-23.md) → approval → merge into `main` → P03 (signals & prediction)
+**P02 verification (review-02):** `python scripts/verify_phase.py P02` → exit 0, **8/8 steps, 289 tests passed** (66 unit, 194 integration, 29 UI, incl. forward-migration from p02_0004), acceptance P01 35/35 + **P02 72/72 PASS**. (Review-01 count corrected: 59/189/29 = 277.)
+**Next:** owner re-review of P02 (docs/reports/P02_REVIEW-02_2026-12-23.md) → approval → merge into `main` → P03 (signals & prediction)
+
+## P02 review-02 corrections (2026-12-23)
+
+1. **Geospatial correctness gaps**: edge-midpoint (segment-interior) sampling
+   in overlap detection and hole/part conflict tests catches the
+   horizontally-offset-rectangle family; interior probes (centroid +
+   centroid-to-vertex spokes) must be strictly interior to their OWN
+   geometry, so a polygon inside another field's hole — even filling it
+   exactly — is not an overlap; hole validation covers the whole hole
+   boundary (centroid-only was insufficient); geometries smaller than the
+   0.01 ac persistence precision are rejected with structured errors and
+   compare_area never raises. Pure-Python engine retained — the four gaps
+   needed ~40 lines, not a GEOS dependency.
+2. **Complete safe demo reset**: the reset now deletes demo-flagged seasons
+   (not only SYNTHETIC ones) in FK order after their fields; imports are
+   demo-disposable ONLY with the explicit `disposable_demo` acknowledgment
+   (a checkbox in the import wizard) — unacknowledged imports block a demo
+   reset fail-closed; e2e API and CLI tests verify fixture restoration with
+   no orphans.
+3. **ORM metadata alignment**: the six twin models declare the composite
+   unique (org, ref) indexes matching p02_0005 exactly (no globally-unique
+   ref columns remain in the ORM); a metadata-vs-migrated-schema
+   regression test locks the consistency. No new migration — the database
+   schema was already correct.
 
 ## P02 review-01 corrections (2026-12-23)
 

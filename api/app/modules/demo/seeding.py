@@ -660,7 +660,10 @@ def reset_demo_database(session: Session, repo_root: Path) -> dict[str, Any]:
         Membership,
         (Membership.org_id.in_(org_ids)) | (Membership.user_id.in_(user_ids)),
     )
-    _delete(Season, Season.origin == synthetic)
+    # Seasons last of the twin rows (fields reference them): synthetic plus
+    # demo-flagged workflow seasons are both disposable (review-02 Task 2).
+    # The guard above has already refused any season that is neither.
+    _delete(Season, (Season.origin == synthetic) | (Season.demo.is_(True)))
     _delete(AppUser, AppUser.id.in_(user_ids))
     _delete(Organization, Organization.id.in_(org_ids))
     session.flush()
