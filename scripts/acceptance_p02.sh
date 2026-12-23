@@ -207,6 +207,51 @@ expect "farm-b-direct-field-404" "$(code_of "$B_DIRECT")" 'not_found'
 B_AUDIT=$(get "$JAR_B" /api/v1/governance/audit)
 expect "farm-b-export-audited" "$B_AUDIT" 'farm.exported'
 
+note "Review-01 — Task 1: geometry update persists computed acreage"
+GEOUPDATE_GEOMETRY='{"type":"Polygon","coordinates":[[[-106.50,51.93],[-106.495,51.93],[-106.495,51.9325],[-106.50,51.9325],[-106.50,51.93]]]}'
+GEOUPDATE=$(patch "$JAR_A" /api/v1/farm/fields/FX1 '{"geometry":'"$GEOUPDATE_GEOMETRY"',"expected_version":2}')
+expect "geometry-update-recalculates" "$GEOUPDATE" '"computed_area_ac"'
+SMALLER=$(printf '%s' "$GEOUPDATE" | python3 -c "import json,sys; d=json.load(sys.stdin)['area_detail']; assert d['computed_area_ac'] < 60 and d['status'] == 'REVIEW_REQUIRED', d; print('ok materially-smaller', d['computed_area_ac'], d['status'])")
+expect "geometry-update-review-status" "$SMALLER" 'ok'
+RELOAD=$(get "$JAR_A" /api/v1/farm/fields/FX1)
+expect "geometry-update-persists-after-reload" "$RELOAD" '"status":"REVIEW_REQUIRED"'
+expect "declared-area-unchanged" "$RELOAD" '"declared_area_ac":95.0'
+SUMMARY_T1=$(get "$JAR_A" /api/v1/farm/summary)
+expect "summary-has-season-scope" "$SUMMARY_T1" '"by_season":['
+REACT=$(post "$JAR_A" /api/v1/farm/fields '{"ref":"FRCT","name":"Reactivation Test","crop_code":"WHEAT","season_ref":"SEASON_2027","declared_area_ac":100.0,"geometry":'"$OVERLAPPING"',"accept_overlap":true}')
+expect "field-created-for-reactivation" "$REACT" '"state":"ACTIVE"'
+ARCH=$(patch "$JAR_A" /api/v1/farm/fields/FRCT '{"state":"ARCHIVED","expected_version":1}')
+expect "field-archived" "$ARCH" '"state":"ARCHIVED"'
+REACT_DENY=$(patch "$JAR_A" /api/v1/farm/fields/FRCT '{"state":"ACTIVE","expected_version":2}')
+expect "reactivation-overlap-gate" "$(code_of "$REACT_DENY")" 'overlap_review_required'
+REACT_OK=$(patch "$JAR_A" /api/v1/farm/fields/FRCT '{"state":"ACTIVE","expected_version":2,"accept_overlap":true}')
+expect "reactivation-with-acknowledgement" "$REACT_OK" '"state":"ACTIVE"'
+
+note "Review-01 — Task 4: organization-scoped references"
+login "$JAR_B" U_FARM_B_OWNER > /dev/null
+SAME_REF=$(post "$JAR_B" /api/v1/farm/machines '{"ref":"C1","name":"Farm B Machine","equipment_type":"COMBINE","capabilities":["HARVEST"],"rate_ac_per_h":30}')
+expect "farm-b-creates-identical-ref" "$SAME_REF" '"ref":"C1"'
+DUP_SAME_ORG=$(post "$JAR_A" /api/v1/farm/machines '{"ref":"C1","name":"Dup","equipment_type":"COMBINE","capabilities":["HARVEST"],"rate_ac_per_h":30}')
+expect "same-org-duplicate-ref-rejected" "$(code_of "$DUP_SAME_ORG")" 'duplicate_ref'
+B_PATCH=$(patch "$JAR_B" /api/v1/farm/machines/C1 '{"status":"INACTIVE","expected_version":1}')
+if [[ "$B_PATCH" == *'"status":"INACTIVE"'* ]]; then
+    echo "PASS: farm B patch edits only its own machine C1"
+else
+    echo "FAIL: farm B machine patch -> ${B_PATCH:0:200}"
+    FAILED=1
+fi
+login "$JAR_A" U_FARM_A_OWNER > /dev/null
+
+note "Review-01 — Task 5: lifecycle integrity (CAS + transitions)"
+CAS_A=$(patch "$JAR_A" /api/v1/farm/tasks/F2 '{"completed_area_ac":40.0,"expected_version":1}')
+expect "cas-first-writer-wins" "$CAS_A" '"remaining_area_ac":40.0'
+CAS_B=$(patch "$JAR_A" /api/v1/farm/tasks/F2 '{"completed_area_ac":10.0,"expected_version":1}')
+expect "cas-second-writer-loses" "$(code_of "$CAS_B")" 'stale_version'
+FINISH_F2=$(patch "$JAR_A" /api/v1/farm/tasks/F2 '{"completed_area_ac":40.0,"expected_version":2}')
+expect "task-finishes-to-done" "$FINISH_F2" '"status":"DONE"'
+BACK_TO_PENDING=$(patch "$JAR_A" /api/v1/farm/tasks/F2 '{"status":"PENDING","expected_version":3}')
+expect "done-cannot-return-to-pending" "$(code_of "$BACK_TO_PENDING")" 'invalid_transition'
+
 note "Result"
 if [[ "$FAILED" -eq 0 ]]; then
     echo "P02 ACCEPTANCE: ALL CHECKS PASSED"

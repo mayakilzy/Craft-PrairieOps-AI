@@ -180,11 +180,25 @@ class TestCommitAndRepeat:
 
     def test_per_row_mode_reports_each_row(self, seeded_client):
         client = _as(seeded_client, "U_FARM_A_OWNER")
+        other_geometry = {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [-106.65, 51.94],
+                    [-106.64, 51.94],
+                    [-106.64, 51.945],
+                    [-106.65, 51.945],
+                    [-106.65, 51.94],
+                ]
+            ],
+        }
         res = client.post(
             "/api/v1/farm/import/commit",
             json={
                 "format": "geojson",
-                "content": _geojson([_feature(ref="F1"), _feature(ref="FPER")]),
+                "content": _geojson(
+                    [_feature(ref="F1"), _feature(ref="FPER", geometry=other_geometry)]
+                ),
                 "mode": "per_row",
                 "confirm": True,
             },

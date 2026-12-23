@@ -10,15 +10,15 @@ import uuid
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from pydantic import Field as PydField
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from ...auth_deps import AuthContext, check_permission, get_auth_context, verify_csrf
 from ...clock import as_utc
 from ...errors import ApiError
 from .events import emit_domain_event
 from .models import Field, WorkTask
-from .resources import _version_guard
-from .router import _field_row, _parse_utc, _require_farm_org
+from .resources import _commit_or_conflict, _version_guard
+from .router import _duplicate_ref, _field_row, _is_demo, _parse_utc, _require_farm_org
 
 router = APIRouter(prefix="/farm", tags=["farm-tasks"])
 
@@ -29,7 +29,7 @@ class TaskBody(BaseModel):
     ref: str = PydField(min_length=1, max_length=64)
     field_ref: str = PydField(min_length=1, max_length=64)
     operation: str = PydField(default="HARVEST", max_length=32)
-    required_area_ac: float = PydField(gt=0)
+    required_area_ac: float = PydField(gt=0, allow_inf_nan=False)
     window_start_at: str | None = None
     window_end_at: str | None = None
     required_capability: str = PydField(default="HARVEST", max_length=32)
@@ -39,7 +39,7 @@ class TaskBody(BaseModel):
 
 class TaskPatchBody(BaseModel):
     status: str | None = None
-    completed_area_ac: float | None = PydField(default=None, ge=0)
+    completed_area_ac: float | None = PydField(default=None, ge=0, allow_inf_nan=False)
     priority: int | None = PydField(default=None, ge=1, le=10)
     expected_version: int
 
@@ -143,12 +143,7 @@ def create_task(
             select(WorkTask).where(WorkTask.org_id == ctx.org.id, WorkTask.ref == body.ref)
         )
         if existing is not None:
-            raise ApiError(
-                409,
-                "duplicate_ref",
-                f"Task '{body.ref}' already exists.",
-                details={"ref": body.ref},
-            )
+            raise _duplicate_ref("task", body.ref)
         task = WorkTask(
             id=str(uuid.uuid4()),
             org_id=ctx.org.id,
@@ -165,6 +160,7 @@ def create_task(
             status="PENDING",
             origin="DERIVED",
             source_ref="api:user-entry",
+            demo=_is_demo(request),
         )
         session.add(task)
         emit_domain_event(
@@ -175,7 +171,7 @@ def create_task(
             resource_ref=task.ref,
             payload={"field": field.ref, "required_area_ac": body.required_area_ac},
         )
-        session.commit()
+        _commit_or_conflict(session, "task", body.ref)
         return _task_item(session, task)
 
 
@@ -187,9 +183,14 @@ def update_task(
     ctx: AuthContext = Depends(get_auth_context),
     _: None = Depends(verify_csrf),
 ) -> dict:
-    """Status transitions and completion increments. Completion is additive
-    and validated: no negative amounts, no over-completion past the required
-    acreage; DONE is derived from remaining == 0, never set by hand."""
+    """Status transitions and completion increments.
+
+    Completion is additive and validated (no negative amounts, no
+    over-completion; DONE derives from remaining == 0 and never goes
+    backwards). The write itself is an atomic compare-and-swap on
+    state_version (review-01 Task 5): two concurrent updates presenting the
+    same version cannot both succeed — the database rejects the loser.
+    """
     _require_farm_org(ctx)
     check_permission(ctx, "farm.manage")
     factory = request.app.state.session_factory
@@ -212,7 +213,7 @@ def update_task(
                     f"status must be one of {sorted(TASK_STATUSES)}.",
                     details={"status": body.status},
                 )
-            if body.status == "DONE" and task.remaining_area_ac > 0:
+            if body.status == "DONE" and float(task.remaining_area_ac) > 0:
                 raise ApiError(
                     409,
                     "incomplete_task",
@@ -220,11 +221,14 @@ def update_task(
                     "record completion instead.",
                     details={"remaining_area_ac": float(task.remaining_area_ac)},
                 )
-            if body.status == "IN_PROGRESS" and task.status not in ("PENDING", "IN_PROGRESS"):
+            # Explicit forward-only transition map (review-01 Task 5): a
+            # completed task cannot quietly become pending again.
+            allowed = {"PENDING": {"IN_PROGRESS"}, "IN_PROGRESS": {"DONE"}}
+            if body.status != task.status and body.status not in allowed.get(task.status, set()):
                 raise ApiError(
                     409,
                     "invalid_transition",
-                    "Only a pending task can move to IN_PROGRESS.",
+                    f"A {task.status} task cannot move to {body.status}.",
                 )
             task.status = body.status
             changed.append("status")
@@ -255,7 +259,32 @@ def update_task(
                 changed.append("status")
         if not changed:
             raise ApiError(422, "validation", "Nothing to update.")
-        task.state_version += 1
+
+        # Atomic update guarded by the version the caller presented: if a
+        # concurrent writer committed first, exactly zero rows match and
+        # this request loses — no lost update is possible.
+        result = session.execute(
+            update(WorkTask)
+            .where(
+                WorkTask.id == task.id,
+                WorkTask.state_version == body.expected_version,
+            )
+            .values(
+                priority=task.priority,
+                status=task.status,
+                remaining_area_ac=task.remaining_area_ac,
+                state_version=body.expected_version + 1,
+            )
+        )
+        if result.rowcount != 1:
+            session.rollback()
+            raise ApiError(
+                409,
+                "stale_version",
+                "This task changed since you loaded it; reload and retry.",
+                details={"expected_version": body.expected_version},
+            )
+        task.state_version = body.expected_version + 1
         emit_domain_event(
             session,
             org_id=ctx.org.id,

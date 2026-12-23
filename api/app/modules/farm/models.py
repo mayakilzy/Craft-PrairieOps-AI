@@ -30,6 +30,9 @@ class FarmProfile(TimestampMixin, Base):
     timezone: Mapped[str | None] = mapped_column(String(64))  # IANA, e.g. America/Regina
     area_unit: Mapped[str] = mapped_column(String(8), default="ac")
     origin: Mapped[str] = mapped_column(String(16), default="SYNTHETIC")
+    # True when this row was created by a demo-mode workflow (reset safety:
+    # DERIVED + demo rows belong to the disposable demo environment).
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class Season(TimestampMixin, Base):
@@ -48,6 +51,9 @@ class Season(TimestampMixin, Base):
     start_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     end_at: Mapped[str | None] = mapped_column(DateTime(timezone=True))
     origin: Mapped[str] = mapped_column(String(16), default="SYNTHETIC")
+    # True when this row was created by a demo-mode workflow (reset safety:
+    # DERIVED + demo rows belong to the disposable demo environment).
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class Field(TimestampMixin, Base):
@@ -72,6 +78,9 @@ class Field(TimestampMixin, Base):
     geometry_json: Mapped[str] = mapped_column(Text)
     region_id: Mapped[str | None] = mapped_column(String(64))
     origin: Mapped[str] = mapped_column(String(16), default="SYNTHETIC")
+    # True when this row was created by a demo-mode workflow (reset safety:
+    # DERIVED + demo rows belong to the disposable demo environment).
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     source_ref: Mapped[str | None] = mapped_column(String(200))
 
 
@@ -90,6 +99,9 @@ class CropReadiness(TimestampMixin, Base):
     confirmed_by_user_id: Mapped[str] = mapped_column(ForeignKey("app_users.id"))
     source: Mapped[str] = mapped_column(String(32), default="USER_CONFIRMED")
     origin: Mapped[str] = mapped_column(String(16), default="DERIVED")
+    # True when this row was created by a demo-mode workflow (reset safety:
+    # DERIVED + demo rows belong to the disposable demo environment).
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class Machine(TimestampMixin, Base):
@@ -108,6 +120,9 @@ class Machine(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(16), default="ACTIVE")
     state_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     origin: Mapped[str] = mapped_column(String(16), default="SYNTHETIC")
+    # True when this row was created by a demo-mode workflow (reset safety:
+    # DERIVED + demo rows belong to the disposable demo environment).
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     source_ref: Mapped[str | None] = mapped_column(String(200))
 
 
@@ -126,6 +141,9 @@ class OperatorResource(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(16), default="ACTIVE")
     state_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     origin: Mapped[str] = mapped_column(String(16), default="SYNTHETIC")
+    # True when this row was created by a demo-mode workflow (reset safety:
+    # DERIVED + demo rows belong to the disposable demo environment).
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     source_ref: Mapped[str | None] = mapped_column(String(200))
 
 
@@ -147,6 +165,9 @@ class ResourceAvailability(TimestampMixin, Base):
     state_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     source: Mapped[str] = mapped_column(String(32), default="USER_ENTERED")
     origin: Mapped[str] = mapped_column(String(16), default="DERIVED")
+    # True when this row was created by a demo-mode workflow (reset safety:
+    # DERIVED + demo rows belong to the disposable demo environment).
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class StorageTransport(TimestampMixin, Base):
@@ -164,6 +185,9 @@ class StorageTransport(TimestampMixin, Base):
     assumptions: Mapped[str | None] = mapped_column(Text)
     state_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     origin: Mapped[str] = mapped_column(String(16), default="SYNTHETIC")
+    # True when this row was created by a demo-mode workflow (reset safety:
+    # DERIVED + demo rows belong to the disposable demo environment).
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     source_ref: Mapped[str | None] = mapped_column(String(200))
 
 
@@ -188,6 +212,9 @@ class WorkTask(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(16), default="PENDING")  # PENDING|IN_PROGRESS|DONE
     state_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     origin: Mapped[str] = mapped_column(String(16), default="SYNTHETIC")
+    # True when this row was created by a demo-mode workflow (reset safety:
+    # DERIVED + demo rows belong to the disposable demo environment).
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     source_ref: Mapped[str | None] = mapped_column(String(200))
 
 

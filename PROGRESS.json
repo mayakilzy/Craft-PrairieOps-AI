@@ -81,14 +81,14 @@
       "name": "Farm digital twin",
       "state": "READY_FOR_REVIEW",
       "approval": null,
-      "revision": "062c318",
+      "revision": "pending-commit",
       "evidence": {
         "report": "docs/reports/P02_2026-12-23.md",
         "branch": "p02-farm-digital-twin",
         "verify_command": "python scripts/verify_phase.py P02",
         "verify_exit_code": 0,
-        "tests_passed": 243,
-        "acceptance_output": "docs/reports/assets_p02/acceptance_output.txt",
+        "tests_passed": 277,
+        "acceptance_output": "docs/reports/assets_p02/acceptance_output_review01.txt",
         "screenshots": "docs/reports/assets_p02/",
         "remote": {
           "app_repository": "https://github.com/mayakilzy/Craft-PrairieOps-AI",
@@ -96,7 +96,18 @@
           "branch_url": "https://github.com/mayakilzy/Craft-PrairieOps-AI/tree/p02-farm-digital-twin",
           "documentation_directory": "https://github.com/mayakilzy/repo-info/tree/main/Craft-PrairieOps-AI/P02"
         }
-      }
+      },
+      "review_iterations": [
+        {
+          "iteration": 1,
+          "date": "2026-12-23",
+          "reviewer": "ChatGPT (independent source review)",
+          "decision": "CHANGES REQUIRED",
+          "tasks": 6,
+          "corrective_note": "geometry/acreage consistency, geospatial validation completeness, import/export integrity, org-scoped references, lifecycle integrity (CAS/demo flag/create-only seeding), minimal UI controls",
+          "evidence": "docs/reports/P02_REVIEW-01_2026-12-23.md"
+        }
+      ]
     },
     {
       "id": "P03",

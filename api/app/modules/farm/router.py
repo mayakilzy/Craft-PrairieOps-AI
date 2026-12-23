@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from pydantic import Field as PydField
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from ...auth_deps import AuthContext, check_permission, get_auth_context, verify_csrf
 from ...clock import as_utc, utcnow
@@ -43,6 +44,39 @@ def _require_farm_org(ctx: AuthContext) -> None:
             "farm_org_required",
             "Farm data requires an active farm organization membership.",
         )
+
+
+def _is_demo(request: Request) -> bool:
+    """Rows created while the app runs in demo mode are flagged so the
+    reset guard can tell disposable demo data from genuine records."""
+    return bool(getattr(request.app.state.settings, "demo_mode", False))
+
+
+def _duplicate_ref(kind: str, ref: str) -> ApiError:
+    return ApiError(
+        409,
+        "duplicate_ref",
+        f"A {kind} with reference '{ref}' already exists in your organization.",
+        details={"ref": ref},
+    )
+
+
+def _field_geometry(field: Field) -> dict | None:
+    """The stored geometry, or None for geometry-free (CSV) fields —
+    never an empty dict that would masquerade as a real boundary."""
+    if not field.geometry_json:
+        return None
+    try:
+        geometry = json.loads(field.geometry_json)
+    except (ValueError, TypeError):
+        return None
+    if (
+        isinstance(geometry, dict)
+        and geometry.get("type") in ("Polygon", "MultiPolygon")
+        and geometry.get("coordinates")
+    ):
+        return geometry
+    return None
 
 
 def _readiness_item(rec: CropReadiness) -> dict:
@@ -103,12 +137,15 @@ def _field_item(
         "overlap_with": overlap_with or [],
         "owner_org": {"ref": org.ref, "name": org.display_name, "type": org.org_type},
         "season": {"ref": season.ref, "year": season.year},
-        "geometry": json.loads(field.geometry_json),
+        # None for geometry-free fields — an honest "no boundary", never an
+        # empty object pretending to be one.
+        "geometry": _field_geometry(field),
+        "has_geometry": _field_geometry(field) is not None,
         "provenance": {
             "origin": field.origin,
             "source": field.source_ref,
             "ingested_at": as_utc(field.created_at).isoformat(),
-            "demo": True,
+            "demo": field.demo,
         },
     }
 
@@ -151,26 +188,25 @@ def _season_row(session, ctx: AuthContext, season_ref: str) -> Season | None:
 
 
 def _overlap_map(session, org_id: str) -> dict[str, list[str]]:
-    """Active same-season overlaps between this org's fields (ENGINES §1)."""
+    """Active same-season overlaps between this org's fields (ENGINES §1).
+    Geometry-free fields (CSV tabular rows) take no part — they have no
+    boundary to overlap."""
     fields = list(
         session.scalars(select(Field).where(Field.owner_org_id == org_id, Field.state == "ACTIVE"))
     )
     by_ref: dict[str, dict] = {}
+    season_by_ref: dict[str, str] = {}
     for f in fields:
-        try:
-            geometry = json.loads(f.geometry_json)
-        except (ValueError, TypeError):
+        geometry = _field_geometry(f)
+        if geometry is None:
             continue
         by_ref[f.ref] = geometry
+        season_by_ref[f.ref] = f.season_id
     overlaps: dict[str, list[str]] = {f.ref: [] for f in fields}
     refs = sorted(by_ref)
     for i, a in enumerate(refs):
         for b in refs[i + 1 :]:
-            same_season = (
-                next(f for f in fields if f.ref == a).season_id
-                == next(f for f in fields if f.ref == b).season_id
-            )
-            if not same_season:
+            if season_by_ref[a] != season_by_ref[b]:
                 continue
             if geo.geometries_overlap(by_ref[a], by_ref[b]):
                 overlaps[a].append(b)
@@ -197,7 +233,7 @@ class FieldBody(BaseModel):
     name: str = PydField(min_length=1, max_length=200)
     crop_code: str = PydField(min_length=1, max_length=64)
     season_ref: str = PydField(min_length=1, max_length=64)
-    declared_area_ac: float = PydField(gt=0)
+    declared_area_ac: float = PydField(gt=0, allow_inf_nan=False)
     geometry: dict
     crs: str | None = None
     accept_overlap: bool = False
@@ -206,7 +242,7 @@ class FieldBody(BaseModel):
 class FieldPatchBody(BaseModel):
     name: str | None = PydField(default=None, min_length=1, max_length=200)
     crop_code: str | None = PydField(default=None, min_length=1, max_length=64)
-    declared_area_ac: float | None = PydField(default=None, gt=0)
+    declared_area_ac: float | None = PydField(default=None, gt=0, allow_inf_nan=False)
     geometry: dict | None = None
     crs: str | None = None
     state: str | None = None
@@ -306,12 +342,24 @@ def create_season(
     check_permission(ctx, "farm.manage")
     factory = request.app.state.session_factory
     with factory() as session:
-        if session.scalar(select(Season).where(Season.ref == body.ref)) is not None:
+        # Refs are organization-scoped; the shared synthetic seasons are the
+        # one explicit exception — creating a ref that collides with one is
+        # refused with a clear message (review-01 Task 4).
+        own = session.scalar(
+            select(Season).where(Season.ref == body.ref, Season.org_id == ctx.org.id)
+        )
+        shared = session.scalar(
+            select(Season).where(Season.ref == body.ref, Season.org_id.is_(None))
+        )
+        if own is not None:
+            raise _duplicate_ref("season", body.ref)
+        if shared is not None:
             raise ApiError(
                 409,
                 "duplicate_ref",
-                f"A season with reference '{body.ref}' already exists.",
-                details={"ref": body.ref},
+                f"Reference '{body.ref}' belongs to the shared synthetic season "
+                "(visible to every farm demo organization); choose your own reference.",
+                details={"ref": body.ref, "scope": "SHARED_DEMO"},
             )
         start = _parse_utc(body.start_at, "start_at") if body.start_at else None
         end = _parse_utc(body.end_at, "end_at") if body.end_at else None
@@ -331,6 +379,7 @@ def create_season(
             start_at=start,
             end_at=end,
             origin="DERIVED",
+            demo=_is_demo(request),
         )
         session.add(season)
         emit_domain_event(
@@ -340,7 +389,13 @@ def create_season(
             resource_type="season",
             resource_ref=body.ref,
         )
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:
+            # A concurrent create with the same (org, ref) hit the composite
+            # unique index first — the database boundary decides the race.
+            session.rollback()
+            raise _duplicate_ref("season", body.ref) from None
         item = {
             "ref": season.ref,
             "year": season.year,
@@ -442,19 +497,17 @@ def create_field(
     check_permission(ctx, "farm.manage")
     factory = request.app.state.session_factory
     normalized, geo_result = _validate_and_prepare_geometry(body.geometry, body.crs)
-    if body.declared_area_ac != body.declared_area_ac or body.declared_area_ac in (
-        float("inf"),
-        float("-inf"),
-    ):
-        raise ApiError(422, "validation", "declared_area_ac must be a finite number.")
     with factory() as session:
-        if session.scalar(select(Field).where(Field.ref == body.ref)) is not None:
-            raise ApiError(
-                409,
-                "duplicate_ref",
-                f"A field with reference '{body.ref}' already exists.",
-                details={"ref": body.ref},
+        # Refs are scoped to the owning organization (review-01 Task 4):
+        # another farm's field with the same ref is invisible here and has
+        # no effect on this check; the composite unique index decides races.
+        if (
+            session.scalar(
+                select(Field).where(Field.ref == body.ref, Field.owner_org_id == ctx.org.id)
             )
+            is not None
+        ):
+            raise _duplicate_ref("field", body.ref)
         season = _season_row(session, ctx, body.season_ref)
         if season is None:
             raise ApiError(
@@ -492,6 +545,7 @@ def create_field(
             region_id=season.region_id,
             origin="DERIVED",
             source_ref="api:user-entry",
+            demo=_is_demo(request),
         )
         session.add(field)
         emit_domain_event(
@@ -503,7 +557,11 @@ def create_field(
             resource_version=1,
             payload={"crop": field.crop_code, "area_status": comparison["status"]},
         )
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            raise _duplicate_ref("field", body.ref) from None
         item = _field_item(
             field,
             ctx.org,
@@ -538,6 +596,12 @@ def update_field(
                 details={"expected_version": body.expected_version, "current": field.state_version},
             )
         changed: list[str] = []
+        # Geometry changes are validated up front (before any state is
+        # applied) so an invalid update never mutates the row.
+        new_geometry: dict | None = None
+        geo_result: geo.GeometryResult | None = None
+        if body.geometry is not None:
+            new_geometry, geo_result = _validate_and_prepare_geometry(body.geometry, body.crs)
         if body.state is not None:
             if body.state not in FIELD_STATES:
                 raise ApiError(
@@ -560,6 +624,25 @@ def update_field(
                         "finish or remove them first (deletion history guard).",
                         details={"field": field.ref},
                     )
+            if body.state == "ACTIVE" and field.state != "ACTIVE":
+                # Reactivation applies the same same-season overlap review
+                # gate as a new boundary (review-01 Task 1): an archived
+                # field cannot slip back into the active set over an overlap
+                # without acknowledgement.
+                stored = _field_geometry(field)
+                if stored is not None:
+                    reactivation_refs = _overlaps_for_geometry(
+                        session, ctx.org.id, field.season_id, stored, exclude_ref=field.ref
+                    )
+                    if reactivation_refs and not body.accept_overlap:
+                        raise ApiError(
+                            409,
+                            "overlap_review_required",
+                            "Reactivating this field overlaps active field(s) of the same "
+                            f"season: {', '.join(reactivation_refs)}. Confirm the overlap is "
+                            "intentional to proceed.",
+                            details={"overlaps": reactivation_refs},
+                        )
             field.state = body.state
             changed.append("state")
         if body.name is not None:
@@ -572,11 +655,9 @@ def update_field(
             field.declared_area_ac = body.declared_area_ac
             field.area_source = "DECLARED"
             changed.append("declared_area_ac")
-        overlap_refs = []
-        if body.geometry is not None:
-            normalized, geo_result = _validate_and_prepare_geometry(body.geometry, body.crs)
+        if new_geometry is not None:
             overlap_refs = _overlaps_for_geometry(
-                session, ctx.org.id, field.season_id, normalized, exclude_ref=field.ref
+                session, ctx.org.id, field.season_id, new_geometry, exclude_ref=field.ref
             )
             if overlap_refs and not body.accept_overlap:
                 raise ApiError(
@@ -586,14 +667,25 @@ def update_field(
                     f"{', '.join(overlap_refs)}. Confirm the overlap is intentional to proceed.",
                     details={"overlaps": overlap_refs},
                 )
-            field.geometry_json = json.dumps(normalized)
+            field.geometry_json = json.dumps(new_geometry)
+            # The boundary change persists its OWN computed acreage —
+            # a stale value from the old boundary must never survive
+            # (review-01 Task 1).
+            assert geo_result is not None
+            field.computed_area_ac = geo_result.computed_area_ac
             changed.append("geometry")
-        if body.declared_area_ac is not None or body.geometry is not None:
+        # After all edits, the comparison uses the FINAL declared and
+        # computed values; a field gaining its first geometry moves from
+        # DECLARED_ONLY to a real comparison, and a geometry-free field
+        # stays honestly DECLARED_ONLY.
+        if body.declared_area_ac is not None or new_geometry is not None:
             if field.computed_area_ac is not None:
                 comparison = geo.compare_area(
                     float(field.declared_area_ac), float(field.computed_area_ac)
                 )
                 field.area_comparison = comparison["status"]
+            else:
+                field.area_comparison = "DECLARED_ONLY"
         if not changed:
             raise ApiError(422, "validation", "Nothing to update.")
         field.state_version += 1
@@ -635,9 +727,8 @@ def _overlaps_for_geometry(
     for other in others:
         if exclude_ref and other.ref == exclude_ref:
             continue
-        try:
-            other_geometry = json.loads(other.geometry_json)
-        except (ValueError, TypeError):
+        other_geometry = _field_geometry(other)
+        if other_geometry is None:
             continue
         if geo.geometries_overlap(geometry, other_geometry):
             refs.append(other.ref)
@@ -710,6 +801,7 @@ def record_readiness(
             confirmed_by_user_id=ctx.user.id,
             source="USER_CONFIRMED",
             origin="DERIVED",
+            demo=_is_demo(request),
         )
         session.add(rec)
         emit_domain_event(
@@ -746,6 +838,36 @@ def farm_summary(
         active = [f for f in fields if f.state == "ACTIVE"]
         overlaps = _overlap_map(session, ctx.org.id)
         overlap_pairs = sorted({tuple(sorted((a, b))) for a, bs in overlaps.items() for b in bs})
+        # Season-scoped acreage: totals are reported per season (a season is
+        # the physical counting unit) plus an overall sum (review-01 Task 5).
+        season_ids = {f.season_id for f in active}
+        seasons_by_id = {
+            s.id: s for s in session.scalars(select(Season).where(Season.id.in_(season_ids)))
+        }
+        by_season: dict[str, dict] = {}
+        for f in active:
+            season = seasons_by_id[f.season_id]
+            entry = by_season.setdefault(
+                season.ref,
+                {
+                    "season_ref": season.ref,
+                    "year": season.year,
+                    "fields": 0,
+                    "declared_total_ac": 0.0,
+                    "computed_total_ac": 0.0,
+                    "review_count": 0,
+                },
+            )
+            entry["fields"] += 1
+            entry["declared_total_ac"] = round(
+                entry["declared_total_ac"] + float(f.declared_area_ac), 2
+            )
+            if f.computed_area_ac is not None:
+                entry["computed_total_ac"] = round(
+                    entry["computed_total_ac"] + float(f.computed_area_ac), 2
+                )
+            if f.area_comparison == "REVIEW_REQUIRED":
+                entry["review_count"] += 1
         machines = list(session.scalars(select(Machine).where(Machine.org_id == ctx.org.id)))
         operators = list(
             session.scalars(select(OperatorResource).where(OperatorResource.org_id == ctx.org.id))
@@ -768,6 +890,21 @@ def farm_summary(
                 ),
                 "review_count": sum(1 for f in active if f.area_comparison == "REVIEW_REQUIRED"),
                 "area_unit": profile.area_unit if profile else "ac",
+                # Season scope: a farm's totals are the sum over its seasons.
+                "by_season": sorted(by_season.values(), key=lambda e: e["season_ref"]),
+                # Overlap honesty (review-01 Task 5): the totals above sum
+                # each active field once but do NOT deduplicate overlapping
+                # boundaries — a unique physical acreage cannot be computed
+                # while an overlap is unresolved, so the limitation is
+                # exposed instead of a made-up number.
+                "overlap_unresolved": bool(overlap_pairs),
+                "counting_note": (
+                    "Totals sum each active field once per season; overlapping boundaries "
+                    "are not deduplicated. Resolve the flagged overlaps for a unique "
+                    "physical acreage."
+                    if overlap_pairs
+                    else "Totals sum each active field once per season; no active overlaps."
+                ),
             },
             "fields": {
                 "active": len(active),

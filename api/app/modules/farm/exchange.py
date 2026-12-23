@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from pydantic import Field as PydField
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from ...auth_deps import AuthContext, check_permission, get_auth_context, verify_csrf
 from ...clock import utcnow
@@ -27,7 +28,9 @@ from . import geo
 from .events import emit_domain_event
 from .models import Field, Machine, OperatorResource, Season, StorageTransport, WorkTask
 from .router import (
+    _field_geometry,
     _field_row,
+    _is_demo,
     _overlaps_for_geometry,
     _parse_utc,
     _require_farm_org,
@@ -223,12 +226,22 @@ def _prepare_csv_row(session, ctx, record_type: str, row: dict) -> tuple[dict, l
                 "field_ref",
                 f"Field '{row.get('field_ref')}' is not one of your fields.",
             )
+        # Business parity with the direct API (review-01 Task 3): work is
+        # only planned for active fields.
+        if field_row[0].state != "ACTIVE":
+            raise _RowError("field_ref", f"Field '{field_row[0].ref}' is archived.")
         required = _float_field(row, "required_area_ac", gt=0)
         start = end = None
-        if row.get("window_start_at"):
-            start = _parse_utc(row["window_start_at"], "window_start_at")
-        if row.get("window_end_at"):
-            end = _parse_utc(row["window_end_at"], "window_end_at")
+        for key in ("window_start_at", "window_end_at"):
+            if row.get(key):
+                try:
+                    value = _parse_utc(row[key], key)
+                except ApiError:
+                    raise _RowError(key, f"'{key}' must be an ISO-8601 UTC datetime.") from None
+                if key == "window_start_at":
+                    start = value
+                else:
+                    end = value
         if start and end and end <= start:
             raise _RowError("window_end_at", "Window end must be after start.")
         priority = 1
@@ -291,13 +304,21 @@ def _analyze_import(session, ctx: AuthContext, body: ImportPreviewBody) -> dict:
                 f"Import exceeds {MAX_FEATURES} features — rejected.",
             )
         crs = body.crs
-        if crs is None and isinstance(json.loads(body.content), dict):
+        if crs is None:
             # Legacy GeoJSON "crs" member, honored when the request omits it.
-            crs = (
-                (json.loads(body.content).get("crs") or {}).get("properties", {}).get("name")
-                if isinstance(json.loads(body.content).get("crs"), dict)
-                else None
-            )
+            # Malformed CRS structures degrade to a row error, never a 500.
+            try:
+                document = json.loads(body.content)
+            except (ValueError, TypeError):
+                document = None
+            if isinstance(document, dict):
+                crs_member = document.get("crs")
+                if isinstance(crs_member, dict):
+                    props = crs_member.get("properties")
+                    if isinstance(props, dict) and isinstance(props.get("name"), str):
+                        crs = props["name"]
+                    else:
+                        crs = "__MALFORMED__"
         for index, feature in enumerate(features):
             row_no = index + 1
             properties = dict(feature["properties"])
@@ -386,34 +407,70 @@ def _analyze_import(session, ctx: AuthContext, body: ImportPreviewBody) -> dict:
             details={"format": body.format},
         )
 
-    # Duplicate identifiers against EXISTING records are flagged per row.
+    # Duplicate identifiers against EXISTING records are flagged per row —
+    # scoped to the owning organization, so another tenant's identical ref
+    # has no effect here (review-01 Task 4).
     duplicate_existing: list[dict] = []
     for prepared in valid:
         ref = prepared["ref"]
         if prepared["kind"] == "field":
-            exists = session.scalar(select(Field).where(Field.ref == ref))
+            exists = session.scalar(
+                select(Field).where(Field.ref == ref, Field.owner_org_id == ctx.org.id)
+            )
         elif prepared["kind"] == "machine":
-            exists = session.scalar(select(Machine).where(Machine.ref == ref))
+            exists = session.scalar(
+                select(Machine).where(Machine.ref == ref, Machine.org_id == ctx.org.id)
+            )
         elif prepared["kind"] == "operator":
-            exists = session.scalar(select(OperatorResource).where(OperatorResource.ref == ref))
+            exists = session.scalar(
+                select(OperatorResource).where(
+                    OperatorResource.ref == ref, OperatorResource.org_id == ctx.org.id
+                )
+            )
         else:
             exists = session.scalar(
                 select(WorkTask).where(WorkTask.ref == ref, WorkTask.org_id == ctx.org.id)
             )
         if exists is not None:
             duplicate_existing.append({"row": None, "ref": ref, "reason": "duplicate_ref_exists"})
+
+    # Same-batch overlaps (review-01 Task 3): two new fields in ONE import
+    # that overlap each other in the same season are detected here, not only
+    # against already-persisted fields. Same review policy as everywhere.
+    batch_overlap_refs: set[str] = set()
+    fields_in_batch = [p for p in valid if p["kind"] == "field" and p.get("geometry")]
+    for i, a in enumerate(fields_in_batch):
+        for b in fields_in_batch[i + 1 :]:
+            if a["season"].id != b["season"].id:
+                continue
+            if geo.geometries_overlap(a["geometry"], b["geometry"]):
+                batch_overlap_refs.update({a["ref"], b["ref"]})
+                warnings.append(
+                    {
+                        "row": None,
+                        "ref": f"{a['ref']}+{b['ref']}",
+                        "message": "Two fields inside this import overlap in the same season; "
+                        "committing requires the overlap acknowledgement.",
+                    }
+                )
+    for prepared in valid:
+        if prepared["ref"] in batch_overlap_refs:
+            prepared["overlaps"] = sorted(
+                set(prepared.get("overlaps", [])) | (batch_overlap_refs - {prepared["ref"]})
+            )
     return {
         "source_hash": _source_hash(body.content),
         "parsed": len(valid) + len(invalid) + len(duplicates),
         "valid": valid,
         "invalid": invalid,
         "duplicates": duplicate_existing + duplicates,
+        "batch_overlap_refs": sorted(batch_overlap_refs),
         "warnings": warnings,
         "record_type": body.record_type or ("fields" if body.format == "geojson" else None),
     }
 
 
-def _write_row(session, ctx: AuthContext, prepared: dict) -> str:
+def _write_row(session, ctx: AuthContext, prepared: dict, demo: bool = False) -> str:
     """Insert one prepared row inside the caller's transaction."""
     kind = prepared["kind"]
     if kind == "field":
@@ -430,10 +487,13 @@ def _write_row(session, ctx: AuthContext, prepared: dict) -> str:
             area_comparison=prepared["area_comparison"],
             state="ACTIVE",
             state_version=1,
-            geometry_json=json.dumps(prepared["geometry"]) if prepared["geometry"] else "{}",
+            # Geometry-free CSV fields store an empty string — read back
+            # as geometry: None everywhere (review-01 Task 3).
+            geometry_json=json.dumps(prepared["geometry"]) if prepared["geometry"] else "",
             region_id=prepared["season"].region_id,
             origin="DERIVED",
             source_ref="import",
+            demo=demo,
         )
         session.add(field)
         event_type, resource_type = "farm.field.created", "field"
@@ -451,6 +511,7 @@ def _write_row(session, ctx: AuthContext, prepared: dict) -> str:
                 rate_ac_per_h=prepared["rate_ac_per_h"],
                 origin="DERIVED",
                 source_ref="import",
+                demo=demo,
             )
         )
         event_type, resource_type = "farm.resource.created", "machine"
@@ -467,6 +528,7 @@ def _write_row(session, ctx: AuthContext, prepared: dict) -> str:
                 max_scheduled_hours=prepared["max_scheduled_hours"],
                 origin="DERIVED",
                 source_ref="import",
+                demo=demo,
             )
         )
         event_type, resource_type = "farm.resource.created", "operator"
@@ -488,6 +550,7 @@ def _write_row(session, ctx: AuthContext, prepared: dict) -> str:
                 priority=prepared["priority"],
                 origin="DERIVED",
                 source_ref="import",
+                demo=demo,
             )
         )
         event_type, resource_type = "farm.task.created", "task"
@@ -595,7 +658,10 @@ def import_commit(
                     f"{[p['ref'] for p in overlapping]}. Confirm intentional overlap to proceed.",
                     details={"overlaps": [p["ref"] for p in overlapping]},
                 )
-            created = [_write_row(session, ctx, prepared) for prepared in analysis["valid"]]
+            created = [
+                _write_row(session, ctx, prepared, _is_demo(request))
+                for prepared in analysis["valid"]
+            ]
             result_rows = [{"ref": ref, "result": "created"} for ref in created]
             written = len(created)
         else:
@@ -609,7 +675,7 @@ def import_commit(
                 if prepared.get("overlaps") and not body.accept_overlaps:
                     result_rows.append({"ref": prepared["ref"], "result": "skipped_overlap_review"})
                     continue
-                _write_row(session, ctx, prepared)
+                _write_row(session, ctx, prepared, _is_demo(request))
                 result_rows.append({"ref": prepared["ref"], "result": "created"})
                 written += 1
         session.add(
@@ -639,7 +705,19 @@ def import_commit(
                 "source_hash": analysis["source_hash"],
             },
         )
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:
+            # A concurrent writer created the same (org, ref) first — the
+            # database boundary decided the race (review-01 Task 4).
+            session.rollback()
+            raise ApiError(
+                409,
+                "import_conflict",
+                "A record in this import was created concurrently; nothing was "
+                "written. Re-run the preview and retry.",
+                details={"source_hash": analysis["source_hash"]},
+            ) from None
     return {
         "created": written,
         "rows": result_rows,
@@ -653,6 +731,21 @@ def import_commit(
 # ---------------------------------------------------------------------------
 # Exports (authorized, with source and units)
 # ---------------------------------------------------------------------------
+
+
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe(value: object) -> object:
+    """Neutralize spreadsheet formula injection in user-controlled text
+    cells (review-01 Task 3): a leading =, +, -, @, tab or CR is prefixed
+    with a single quote, per the OWASP CSV injection guidance. Numbers and
+    non-suspicious text pass through unchanged."""
+    if not isinstance(value, str) or not value:
+        return value
+    if value[0] in _FORMULA_PREFIXES:
+        return "'" + value
+    return value
 
 
 def _csv_response(content: io.StringIO, filename: str) -> Response:
@@ -699,16 +792,18 @@ def export_fields(
         for field, season in rows:
             writer.writerow(
                 [
-                    field.ref,
-                    field.name,
-                    field.crop_code,
+                    _csv_safe(field.ref),
+                    _csv_safe(field.name),
+                    _csv_safe(field.crop_code),
                     float(field.declared_area_ac),
                     season.ref,
                     float(field.computed_area_ac) if field.computed_area_ac is not None else "",
                     field.area_comparison,
                     field.state,
                     "ac",
-                    DEMO_SEED_SOURCE,
+                    # Accurate provenance: fixture rows carry their fixture
+                    # source; user-entered and imported rows carry theirs.
+                    field.source_ref or DEMO_SEED_SOURCE,
                 ]
             )
         record_event(
@@ -759,7 +854,8 @@ def export_fields_geojson(
                         "origin": field.origin,
                         "source": field.source_ref or DEMO_SEED_SOURCE,
                     },
-                    "geometry": json.loads(field.geometry_json),
+                    # null (not an empty object) for geometry-free fields.
+                    "geometry": _field_geometry(field),
                 }
             )
         record_event(
@@ -813,6 +909,8 @@ def export_resources(
                     "rate_ac_per_h",
                     "rate_unit",
                     "status",
+                    "origin",
+                    "source",
                 ]
             )
             rows = list(
@@ -823,13 +921,15 @@ def export_resources(
             for m in rows:
                 writer.writerow(
                     [
-                        m.ref,
-                        m.name,
-                        m.equipment_type,
-                        ";".join(json.loads(m.capabilities_json)),
+                        _csv_safe(m.ref),
+                        _csv_safe(m.name),
+                        _csv_safe(m.equipment_type),
+                        _csv_safe(";".join(json.loads(m.capabilities_json))),
                         float(m.rate_ac_per_h),
                         m.rate_unit,
                         m.status,
+                        m.origin,
+                        m.source_ref or DEMO_SEED_SOURCE,
                     ]
                 )
         elif record_type == "operators":
@@ -846,9 +946,9 @@ def export_resources(
             for o in rows:
                 writer.writerow(
                     [
-                        o.ref,
-                        o.name,
-                        ";".join(json.loads(o.capabilities_json)),
+                        _csv_safe(o.ref),
+                        _csv_safe(o.name),
+                        _csv_safe(";".join(json.loads(o.capabilities_json))),
                         float(o.max_scheduled_hours),
                         "h",
                         o.status,
@@ -876,9 +976,9 @@ def export_resources(
                 field = session.get(Field, t.field_id)
                 writer.writerow(
                     [
-                        t.ref,
-                        field.ref if field else "",
-                        t.operation,
+                        _csv_safe(t.ref),
+                        _csv_safe(field.ref) if field else "",
+                        _csv_safe(t.operation),
                         float(t.required_area_ac),
                         float(t.remaining_area_ac),
                         "ac",
@@ -896,7 +996,16 @@ def export_resources(
                 )
             )
             for s in rows:
-                writer.writerow([s.ref, s.kind, s.name, float(s.capacity_tonnes), "t", s.status])
+                writer.writerow(
+                    [
+                        _csv_safe(s.ref),
+                        s.kind,
+                        _csv_safe(s.name),
+                        float(s.capacity_tonnes),
+                        "t",
+                        s.status,
+                    ]
+                )
         else:
             raise ApiError(
                 422,

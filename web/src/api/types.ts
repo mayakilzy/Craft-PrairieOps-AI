@@ -60,6 +60,8 @@ export interface FieldItem {
   state_version: number;
   readiness: ReadinessRecord | null;
   overlap_with: string[];
+  /** False for geometry-free (CSV tabular) fields. */
+  has_geometry: boolean;
   owner_org: { ref: string; name: string; type: string };
   season: { ref: string; year: number };
   geometry: GeoJSONGeometry;
@@ -154,6 +156,15 @@ export interface TaskItem {
   provenance: Provenance;
 }
 
+export interface SeasonAcreage {
+  season_ref: string;
+  year: number;
+  fields: number;
+  declared_total_ac: number;
+  computed_total_ac: number;
+  review_count: number;
+}
+
 export interface FarmSummary {
   org_ref: string;
   display_timezone: string;
@@ -162,6 +173,9 @@ export interface FarmSummary {
     computed_total_ac: number;
     review_count: number;
     area_unit: string;
+    by_season: SeasonAcreage[];
+    overlap_unresolved: boolean;
+    counting_note: string;
   };
   fields: {
     active: number;

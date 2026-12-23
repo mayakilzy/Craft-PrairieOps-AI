@@ -13,13 +13,14 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from pydantic import Field as PydField
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from ...auth_deps import AuthContext, check_permission, get_auth_context, verify_csrf
 from ...clock import as_utc
 from ...errors import ApiError
 from .events import emit_domain_event
 from .models import Machine, OperatorResource, ResourceAvailability, StorageTransport
-from .router import _require_farm_org
+from .router import _duplicate_ref, _is_demo, _require_farm_org
 
 router = APIRouter(prefix="/farm", tags=["farm-resources"])
 
@@ -32,13 +33,13 @@ class MachineBody(BaseModel):
     name: str = PydField(min_length=1, max_length=200)
     equipment_type: str = PydField(min_length=1, max_length=64)
     capabilities: list[str] = PydField(min_length=1)
-    rate_ac_per_h: float = PydField(gt=0)
+    rate_ac_per_h: float = PydField(gt=0, allow_inf_nan=False)
 
 
 class MachinePatchBody(BaseModel):
     name: str | None = None
     status: str | None = None
-    rate_ac_per_h: float | None = PydField(default=None, gt=0)
+    rate_ac_per_h: float | None = PydField(default=None, gt=0, allow_inf_nan=False)
     expected_version: int
 
 
@@ -46,13 +47,13 @@ class OperatorBody(BaseModel):
     ref: str = PydField(min_length=1, max_length=64)
     name: str = PydField(min_length=1, max_length=200)
     capabilities: list[str] = PydField(min_length=1)
-    max_scheduled_hours: float = PydField(gt=0, le=24)
+    max_scheduled_hours: float = PydField(gt=0, le=24, allow_inf_nan=False)
 
 
 class OperatorPatchBody(BaseModel):
     name: str | None = None
     status: str | None = None
-    max_scheduled_hours: float | None = PydField(default=None, gt=0, le=24)
+    max_scheduled_hours: float | None = PydField(default=None, gt=0, le=24, allow_inf_nan=False)
     expected_version: int
 
 
@@ -69,14 +70,14 @@ class StorageBody(BaseModel):
     ref: str = PydField(min_length=1, max_length=64)
     kind: str
     name: str = PydField(min_length=1, max_length=200)
-    capacity_tonnes: float = PydField(gt=0)
+    capacity_tonnes: float = PydField(gt=0, allow_inf_nan=False)
     assumptions: str | None = None
 
 
 class StoragePatchBody(BaseModel):
     name: str | None = None
     status: str | None = None
-    capacity_tonnes: float | None = PydField(default=None, gt=0)
+    capacity_tonnes: float | None = PydField(default=None, gt=0, allow_inf_nan=False)
     expected_version: int
 
 
@@ -163,6 +164,17 @@ def _version_guard(current: int, expected: int) -> None:
         )
 
 
+def _commit_or_conflict(session, kind: str, ref: str) -> None:
+    """Commit, translating a unique-index race into the duplicate 409 —
+    the database boundary decides concurrent duplicate creation
+    (review-01 Task 4)."""
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise _duplicate_ref(kind, ref) from None
+
+
 # ---------------------------------------------------------------------------
 # Machines
 # ---------------------------------------------------------------------------
@@ -194,13 +206,14 @@ def create_machine(
     check_permission(ctx, "farm.manage")
     factory = request.app.state.session_factory
     with factory() as session:
-        if session.scalar(select(Machine).where(Machine.ref == body.ref)) is not None:
-            raise ApiError(
-                409,
-                "duplicate_ref",
-                f"Machine '{body.ref}' already exists.",
-                details={"ref": body.ref},
+        # Refs are scoped to the owning organization (review-01 Task 4).
+        if (
+            session.scalar(
+                select(Machine).where(Machine.ref == body.ref, Machine.org_id == ctx.org.id)
             )
+            is not None
+        ):
+            raise _duplicate_ref("machine", body.ref)
         machine = Machine(
             id=str(uuid.uuid4()),
             org_id=ctx.org.id,
@@ -211,6 +224,7 @@ def create_machine(
             rate_ac_per_h=body.rate_ac_per_h,
             origin="DERIVED",
             source_ref="api:user-entry",
+            demo=_is_demo(request),
         )
         session.add(machine)
         emit_domain_event(
@@ -221,7 +235,7 @@ def create_machine(
             resource_ref=body.ref,
             payload={"equipment_type": body.equipment_type},
         )
-        session.commit()
+        _commit_or_conflict(session, "machine", body.ref)
         return _machine_item(machine)
 
 
@@ -328,6 +342,7 @@ def create_operator(
             max_scheduled_hours=body.max_scheduled_hours,
             origin="DERIVED",
             source_ref="api:user-entry",
+            demo=_is_demo(request),
         )
         session.add(operator)
         emit_domain_event(
@@ -337,7 +352,7 @@ def create_operator(
             resource_type="operator",
             resource_ref=body.ref,
         )
-        session.commit()
+        _commit_or_conflict(session, "operator", body.ref)
         return _operator_item(operator)
 
 
@@ -516,6 +531,7 @@ def create_availability(
             status=body.status,
             cause=body.cause,
             origin="DERIVED",
+            demo=_is_demo(request),
         )
         session.add(row)
         emit_domain_event(
@@ -622,6 +638,7 @@ def create_storage(
             assumptions=body.assumptions,
             origin="DERIVED",
             source_ref="api:user-entry",
+            demo=_is_demo(request),
         )
         session.add(row)
         emit_domain_event(

@@ -124,6 +124,11 @@ export function FarmPortal() {
 
       {tab === "resources" && (
         <ResourceCenter
+          fields={(fields.data?.items ?? []).map((f) => ({
+            ref: f.ref,
+            name: f.name,
+            state: f.state,
+          }))}
           machines={machines.data?.items ?? []}
           operators={operators.data?.items ?? []}
           availability={availability.data?.items ?? []}
@@ -252,6 +257,19 @@ function TwinTab({
                 (geometry) · {summaryData.acreage.review_count} flagged for
                 review
               </p>
+              <p className="muted">
+                Per season:{" "}
+                {summaryData.acreage.by_season
+                  .map((s) => `${s.season_ref} ${s.declared_total_ac} ac`)
+                  .join(" · ")}
+                {summaryData.acreage.overlap_unresolved && (
+                  <span className="badge warn">
+                    {" "}
+                    overlaps unresolved — totals are not unique physical
+                    acreage
+                  </span>
+                )}
+              </p>
             </div>
             <div className="summary-card">
               <h3>Fields</h3>
@@ -340,7 +358,9 @@ function TwinTab({
                   <th scope="col">Readiness</th>
                   <th scope="col">Season</th>
                   <th scope="col">State</th>
+                  <th scope="col">Boundary</th>
                   <th scope="col">Data</th>
+                  {canManage && <th scope="col">Manage</th>}
                 </tr>
               </thead>
               <tbody>
@@ -395,8 +415,67 @@ function TwinTab({
                     <td>{field.season.ref}</td>
                     <td>{field.state}</td>
                     <td>
+                      {field.has_geometry ? (
+                        "GeoJSON"
+                      ) : (
+                        <span className="badge warn">None (tabular record)</span>
+                      )}
+                    </td>
+                    <td>
                       <ProvenanceBadge provenance={field.provenance} />
                     </td>
+                    {canManage && (
+                      <td>
+                        {field.state === "ACTIVE" ? (
+                          <button
+                            className="button small secondary"
+                            type="button"
+                            onClick={() =>
+                              void apiSend(
+                                `/api/v1/farm/fields/${field.ref}`,
+                                "PATCH",
+                                {
+                                  state: "ARCHIVED",
+                                  expected_version: field.state_version,
+                                },
+                              ).then(onChanged).catch((e) =>
+                                setReadinessError(
+                                  e instanceof ApiError
+                                    ? `${e.message} (code: ${e.code})`
+                                    : "Request failed.",
+                                ),
+                              )
+                            }
+                          >
+                            Archive
+                          </button>
+                        ) : (
+                          <button
+                            className="button small"
+                            type="button"
+                            onClick={() =>
+                              void apiSend(
+                                `/api/v1/farm/fields/${field.ref}`,
+                                "PATCH",
+                                {
+                                  state: "ACTIVE",
+                                  expected_version: field.state_version,
+                                  accept_overlap: true,
+                                },
+                              ).then(onChanged).catch((e) =>
+                                setReadinessError(
+                                  e instanceof ApiError
+                                    ? `${e.message} (code: ${e.code})`
+                                    : "Request failed.",
+                                ),
+                              )
+                            }
+                          >
+                            Reactivate
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -523,6 +602,42 @@ function TwinTab({
             </label>
             <button className="button" type="submit">
               Record readiness
+            </button>
+          </form>
+        )}
+
+        {canManage && (
+          <form
+            className="form-grid"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = new FormData(e.currentTarget);
+              void apiSend("/api/v1/farm/seasons", "POST", {
+                ref: String(data.get("season_ref") ?? ""),
+                year: Number(data.get("season_year") ?? 0),
+              })
+                .then(() => (e.target as HTMLFormElement).reset())
+                .then(onChanged)
+                .catch((e2) =>
+                  setReadinessError(
+                    e2 instanceof ApiError
+                      ? `${e2.message} (code: ${e2.code})`
+                      : "Request failed.",
+                  ),
+                );
+            }}
+          >
+            <h3>Add a season (your organization's own)</h3>
+            <label>
+              Season ref
+              <input name="season_ref" required pattern="[A-Za-z0-9_-]+" />
+            </label>
+            <label>
+              Year
+              <input name="season_year" type="number" min="2000" max="2100" required />
+            </label>
+            <button className="button" type="submit">
+              Add season
             </button>
           </form>
         )}

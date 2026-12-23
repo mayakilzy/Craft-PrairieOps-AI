@@ -30,6 +30,10 @@ DEFAULT_AREA_TOLERANCE_PCT = 5.0
 
 MAX_POINTS_PER_RING = 5000
 MAX_POLYGONS_PER_FEATURE = 64
+# Reasonable extent: a boundary spanning more than this many degrees in
+# lon or lat is not a field (a ~550 km box at Prairie latitudes) — rejected
+# as malformed input long before any area math runs.
+MAX_BBOX_SPAN_DEG = 5.0
 
 
 @dataclass
@@ -203,6 +207,55 @@ def _centroid_of(rings: list[list[list[float]]]) -> list[float]:
     ]
 
 
+def _ring_centroid(ring: list[list[float]]) -> list[float]:
+    return _centroid_of([ring])
+
+
+def _proper_crossing(p1, p2, p3, p4) -> bool:
+    """Strict segment crossing: interiors intersect at a single point.
+    Touching (collinear overlap or shared endpoints) is NOT a crossing — two
+    adjacent fields sharing an edge touch but share no area."""
+
+    def _orient(a, b, c):
+        v = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        if abs(v) < 1e-15:
+            return 0
+        return 1 if v > 0 else -1
+
+    d1 = _orient(p3, p4, p1)
+    d2 = _orient(p3, p4, p2)
+    d3 = _orient(p1, p2, p3)
+    d4 = _orient(p1, p2, p4)
+    # Strictly opposite sides on BOTH tests — any zero means an endpoint
+    # or edge merely touches, which is not shared area.
+    return d1 * d2 < 0 and d3 * d4 < 0
+
+
+def _rings_area_conflict(ring_a: list[list[float]], ring_b: list[list[float]]) -> bool:
+    """True when two validated rings share actual area (not just boundary).
+
+    Used where overlapping rings would distort arithmetic — holes inside a
+    polygon and MultiPolygon parts — so it is deliberately stricter than
+    field-vs-field overlap detection.
+    """
+    if _point_in_ring(_ring_centroid(ring_a), ring_b):
+        return True
+    if _point_in_ring(_ring_centroid(ring_b), ring_a):
+        return True
+    for p in ring_a:
+        if _point_in_ring(p, ring_b):
+            return True
+    for p in ring_b:
+        if _point_in_ring(p, ring_a):
+            return True
+    edges_b = [(ring_b[i], ring_b[i + 1]) for i in range(len(ring_b) - 1)]
+    for i in range(len(ring_a) - 1):
+        for eb in edges_b:
+            if _proper_crossing(ring_a[i], ring_a[i + 1], *eb):
+                return True
+    return False
+
+
 def validate_geometry(geometry: object, crs: str | None = None) -> GeometryResult:
     """Validate a GeoJSON Polygon/MultiPolygon and derive area/bbox/centroid."""
     res = GeometryResult(valid=False)
@@ -246,6 +299,24 @@ def validate_geometry(geometry: object, crs: str | None = None) -> GeometryResul
             ring_label = f"{label}[{ri}]" if ri else label
             if not _validate_ring(ring, res, ring_label):
                 return res
+        # Holes must lie inside their exterior ring and not overlap each
+        # other — an outside or overlapping hole would silently distort the
+        # subtracted area (review-01 Task 2).
+        exterior = rings[0]
+        for hi, hole in enumerate(rings[1:]):
+            hole_label = f"{label}[{hi + 1}]"
+            if not _point_in_ring(_ring_centroid(hole), exterior):
+                _error(res, hole_label, "Hole is not inside its exterior ring.")
+                return res
+            for hj in range(hi):
+                other_hole = rings[1 + hj]
+                if _rings_area_conflict(hole, other_hole):
+                    _error(
+                        res,
+                        hole_label,
+                        "Hole overlaps another hole in the same polygon.",
+                    )
+                    return res
         ring_area = _polygon_area_m2(rings)
         if ring_area <= 0.0:
             _error(res, label, "Polygon has zero or negative area.")
@@ -253,13 +324,38 @@ def validate_geometry(geometry: object, crs: str | None = None) -> GeometryResul
         total_area += ring_area
         all_rings.extend(rings)
 
+    # MultiPolygon parts must not overlap — overlapping parts would inflate
+    # the computed acreage by counting the shared area twice.
+    if gtype == "MultiPolygon" and len(polygons) > 1:
+        for i in range(len(polygons)):
+            for j in range(i + 1, len(polygons)):
+                if _rings_area_conflict(polygons[i][0], polygons[j][0]):
+                    _error(
+                        res,
+                        f"geometry.coordinates[{j}]",
+                        "MultiPolygon parts overlap — overlapping boundaries would "
+                        "double-count the shared acreage.",
+                    )
+                    return res
+
+    # Reasonable extent guard, applied to the whole geometry.
+    bbox = _bbox_of(all_rings)
+    if (bbox[2] - bbox[0]) > MAX_BBOX_SPAN_DEG or (bbox[3] - bbox[1]) > MAX_BBOX_SPAN_DEG:
+        _error(
+            res,
+            "geometry",
+            f"Boundary spans more than {MAX_BBOX_SPAN_DEG} degrees — not a field; "
+            "check the coordinates and CRS.",
+        )
+        return res
+
     res.valid = True
     res.geometry = {
         "type": gtype,
         "coordinates": polygons if gtype == "MultiPolygon" else polygons[0],
     }
     res.computed_area_ac = round(total_area / _SQ_METERS_PER_ACRE, 2)
-    res.bbox = _bbox_of(all_rings)
+    res.bbox = bbox
     res.centroid = _centroid_of(all_rings)
     return res
 
@@ -288,8 +384,30 @@ def _flatten_rings(geometry: dict) -> list[list[list[float]]]:
     return [ring for polygon in geometry["coordinates"] for ring in polygon]
 
 
+def _point_on_ring_boundary(point: list[float], ring: list[list[float]]) -> bool:
+    """The point lies exactly on one of the ring's edges (collinear, within
+    the edge's bounding box). Used to make containment strict: a point on
+    the boundary is NOT inside, so adjacent fields sharing an edge share no
+    area (review-01 Task 2)."""
+    x, y = point[0], point[1]
+    for i in range(len(ring) - 1):
+        x1, y1 = ring[i][0], ring[i][1]
+        x2, y2 = ring[i + 1][0], ring[i + 1][1]
+        cross = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)
+        if (
+            abs(cross) <= 1e-14
+            and min(x1, x2) - 1e-15 <= x <= max(x1, x2) + 1e-15
+            and (min(y1, y2) - 1e-15 <= y <= max(y1, y2) + 1e-15)
+        ):
+            return True
+    return False
+
+
 def _point_in_ring(point: list[float], ring: list[list[float]]) -> bool:
-    """Ray-casting point-in-polygon (edge cases resolved consistently)."""
+    """Strict point-in-polygon: a point exactly on the boundary is NOT
+    inside (edge cases resolved consistently, favoring 'not inside')."""
+    if _point_on_ring_boundary(point, ring):
+        return False
     x, y = point[0], point[1]
     inside = False
     n = len(ring)
@@ -316,22 +434,34 @@ def _point_in_geometry(point: list[float], geometry: dict) -> bool:
 
 
 def geometries_overlap(a: dict, b: dict) -> bool:
-    """True when two validated geometries share any area or boundary crossing."""
+    """True only when two validated geometries share actual AREA.
+
+    Boundary-only contact (the classic adjacent quarter-sections sharing an
+    edge) is explicitly not an overlap (review-01 Task 2): none of the
+    vertices of one field falls inside the other, and shared edges touch
+    without properly crossing. Proper edge crossings, or any vertex or
+    centroid of one geometry falling inside the other, do indicate shared
+    area.
+    """
     rings_a = _flatten_rings(a)
     rings_b = _flatten_rings(b)
-    # Containment either way (test representative points: vertices + centroid).
+    # Strict containment either way (vertices + centroids).
     for p in [pt for ring in rings_a for pt in ring][:MAX_POINTS_PER_RING]:
         if _point_in_geometry(p, b):
             return True
     for p in [pt for ring in rings_b for pt in ring][:MAX_POINTS_PER_RING]:
         if _point_in_geometry(p, a):
             return True
-    # Edge crossings (covers partial overlap without vertex containment).
+    if _point_in_geometry(_centroid_of(rings_a), b):
+        return True
+    if _point_in_geometry(_centroid_of(rings_b), a):
+        return True
+    # Proper edge crossings only — touching edges share no area.
     edges_b = [(ring[i], ring[i + 1]) for ring in rings_b for i in range(len(ring) - 1)]
     for ring in rings_a:
         for i in range(len(ring) - 1):
             for eb in edges_b:
-                if _segments_intersect(ring[i], ring[i + 1], *eb):
+                if _proper_crossing(ring[i], ring[i + 1], *eb):
                     return True
     return False
 

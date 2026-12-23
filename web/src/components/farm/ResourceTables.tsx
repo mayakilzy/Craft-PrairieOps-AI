@@ -9,11 +9,18 @@ import type {
 } from "../../api/types";
 
 /**
- * Farm resource center (P02, FARM-03): machines, operators, availability
- * intervals, storage/transport and work tasks. Compact create forms above
- * honest tables; updates are version-guarded and completion cannot exceed
- * the remaining acreage (server-enforced, surfaced here as errors).
+ * Farm resource center (P02, FARM-03; review-01 Task 6 adds practical
+ * modification controls): machinery, operators, availability intervals,
+ * storage/transport and work tasks. Create forms above honest tables;
+ * edits are version-guarded; completion cannot exceed the remaining
+ * acreage; unavailable resources are labeled, never silently assumed.
  */
+
+type SendFn = (
+  path: string,
+  payload: unknown,
+  method?: "POST" | "PATCH" | "DELETE",
+) => Promise<void>;
 
 function useFormFields<T extends Record<string, string>>(initial: T) {
   const [values, setValues] = useState<T>(initial);
@@ -52,6 +59,7 @@ export function ResourceCenter({
   availability,
   storage,
   tasks,
+  fields,
   timezone,
   canManage,
   onChanged,
@@ -61,19 +69,26 @@ export function ResourceCenter({
   availability: AvailabilityItem[];
   storage: StorageItem[];
   tasks: TaskItem[];
+  fields: { ref: string; name: string; state: string }[];
   timezone: string;
   canManage: boolean;
   onChanged: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
 
-  async function send(path: string, payload: unknown, method: "POST" | "PATCH" = "POST") {
+  async function send(
+    path: string,
+    payload: unknown,
+    method: "POST" | "PATCH" | "DELETE" = "POST",
+  ) {
     try {
       setError(null);
       await apiSend(path, method, payload);
       onChanged();
     } catch (e) {
-      setError(e instanceof ApiError ? `${e.message} (code: ${e.code})` : "Request failed.");
+      setError(
+        e instanceof ApiError ? `${e.message} (code: ${e.code})` : "Request failed.",
+      );
     }
   }
 
@@ -81,8 +96,8 @@ export function ResourceCenter({
     <section className="card" aria-labelledby="resources-heading">
       <h2 id="resources-heading">Resource center</h2>
       <p className="muted">
-        Machinery with capability and rate (ac/h), operators with explicit
-        hour limits, availability intervals (UTC, stored exactly; shown in{" "}
+        Machinery with capability and rate (ac/h), operators with explicit hour
+        limits, availability intervals (UTC, stored exactly; shown in{" "}
         {timezone}), storage/transport constraints (tonnes) and work tasks.
         Unavailable or incomplete resources are labeled, never silently
         assumed.
@@ -102,6 +117,7 @@ export function ResourceCenter({
       <StorageSection storage={storage} canManage={canManage} send={send} />
       <TasksSection
         tasks={tasks}
+        fields={fields}
         timezone={timezone}
         canManage={canManage}
         send={send}
@@ -117,7 +133,7 @@ function MachinesSection({
 }: {
   machines: MachineItem[];
   canManage: boolean;
-  send: (path: string, payload: unknown, method?: "POST" | "PATCH") => Promise<void>;
+  send: SendFn;
 }) {
   const [values, set, , reset] = useFormFields({
     ref: "",
@@ -141,12 +157,13 @@ function MachinesSection({
               <th scope="col">Capabilities</th>
               <th scope="col">Rate (ac/h)</th>
               <th scope="col">Status</th>
+              {canManage && <th scope="col">Edit</th>}
             </tr>
           </thead>
           <tbody>
             {machines.length === 0 ? (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={canManage ? 7 : 6} className="muted">
                   No machines recorded yet.
                 </td>
               </tr>
@@ -158,7 +175,60 @@ function MachinesSection({
                   <td>{m.equipment_type}</td>
                   <td>{m.capabilities.join(", ")}</td>
                   <td className="num">{m.rate_ac_per_h}</td>
-                  <td>{m.status}</td>
+                  <td>
+                    {m.status === "ACTIVE" ? (
+                      "ACTIVE"
+                    ) : (
+                      <span className="badge warn">INACTIVE (unavailable)</span>
+                    )}
+                  </td>
+                  {canManage && (
+                    <td>
+                      <span className="inline-form">
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          defaultValue={String(m.rate_ac_per_h)}
+                          aria-label={`New rate for ${m.ref}`}
+                        />{" "}
+                        <button
+                          className="button small"
+                          type="button"
+                          onClick={(e) =>
+                            void send(
+                              `/api/v1/farm/machines/${m.ref}`,
+                              {
+                                rate_ac_per_h: Number(
+                                  (e.currentTarget.previousSibling as HTMLInputElement).value,
+                                ),
+                                expected_version: m.state_version,
+                              },
+                              "PATCH",
+                            )
+                          }
+                        >
+                          Save rate
+                        </button>{" "}
+                        <button
+                          className="button small secondary"
+                          type="button"
+                          onClick={() =>
+                            void send(
+                              `/api/v1/farm/machines/${m.ref}`,
+                              {
+                                status: m.status === "ACTIVE" ? "INACTIVE" : "ACTIVE",
+                                expected_version: m.state_version,
+                              },
+                              "PATCH",
+                            )
+                          }
+                        >
+                          {m.status === "ACTIVE" ? "Deactivate" : "Activate"}
+                        </button>
+                      </span>
+                    </td>
+                  )}
                 </tr>
               ))
             )}
@@ -174,7 +244,10 @@ function MachinesSection({
               ref: values.ref,
               name: values.name,
               equipment_type: values.equipment_type,
-              capabilities: values.capabilities.split(";").map((c) => c.trim()).filter(Boolean),
+              capabilities: values.capabilities
+                .split(";")
+                .map((c) => c.trim())
+                .filter(Boolean),
               rate_ac_per_h: Number(values.rate),
             }).then(reset);
           }}
@@ -197,7 +270,14 @@ function MachinesSection({
           </label>
           <label>
             Rate (ac/h)
-            <input type="number" min="0.01" step="0.01" value={values.rate} onChange={set("rate")} required />
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={values.rate}
+              onChange={set("rate")}
+              required
+            />
           </label>
           <button className="button" disabled={disabled} type="submit">
             Add machine
@@ -215,7 +295,7 @@ function OperatorsSection({
 }: {
   operators: OperatorItem[];
   canManage: boolean;
-  send: (path: string, payload: unknown, method?: "POST" | "PATCH") => Promise<void>;
+  send: SendFn;
 }) {
   const [values, set, , reset] = useFormFields({
     ref: "",
@@ -237,12 +317,13 @@ function OperatorsSection({
               <th scope="col">Capabilities</th>
               <th scope="col">Max hours</th>
               <th scope="col">Status</th>
+              {canManage && <th scope="col">Edit</th>}
             </tr>
           </thead>
           <tbody>
             {operators.length === 0 ? (
               <tr>
-                <td colSpan={5} className="muted">
+                <td colSpan={canManage ? 6 : 5} className="muted">
                   No operators recorded yet.
                 </td>
               </tr>
@@ -253,7 +334,33 @@ function OperatorsSection({
                   <td>{o.name}</td>
                   <td>{o.capabilities.join(", ")}</td>
                   <td className="num">{o.max_scheduled_hours}</td>
-                  <td>{o.status}</td>
+                  <td>
+                    {o.status === "ACTIVE" ? (
+                      "ACTIVE"
+                    ) : (
+                      <span className="badge warn">INACTIVE</span>
+                    )}
+                  </td>
+                  {canManage && (
+                    <td>
+                      <button
+                        className="button small secondary"
+                        type="button"
+                        onClick={() =>
+                          void send(
+                            `/api/v1/farm/operators/${o.ref}`,
+                            {
+                              status: o.status === "ACTIVE" ? "INACTIVE" : "ACTIVE",
+                              expected_version: o.state_version,
+                            },
+                            "PATCH",
+                          )
+                        }
+                      >
+                        {o.status === "ACTIVE" ? "Deactivate" : "Activate"}
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))
             )}
@@ -268,7 +375,10 @@ function OperatorsSection({
             void send("/api/v1/farm/operators", {
               ref: values.ref,
               name: values.name,
-              capabilities: values.capabilities.split(";").map((c) => c.trim()).filter(Boolean),
+              capabilities: values.capabilities
+                .split(";")
+                .map((c) => c.trim())
+                .filter(Boolean),
               max_scheduled_hours: Number(values.hours),
             }).then(reset);
           }}
@@ -287,7 +397,15 @@ function OperatorsSection({
           </label>
           <label>
             Max scheduled hours
-            <input type="number" min="0.5" max="24" step="0.5" value={values.hours} onChange={set("hours")} required />
+            <input
+              type="number"
+              min="0.5"
+              max="24"
+              step="0.5"
+              value={values.hours}
+              onChange={set("hours")}
+              required
+            />
           </label>
           <button className="button" disabled={disabled} type="submit">
             Add operator
@@ -311,7 +429,7 @@ function AvailabilitySection({
   availability: AvailabilityItem[];
   timezone: string;
   canManage: boolean;
-  send: (path: string, payload: unknown, method?: "POST" | "PATCH") => Promise<void>;
+  send: SendFn;
 }) {
   const [values, set, setValues] = useFormFields({
     resource_type: "MACHINE",
@@ -333,12 +451,13 @@ function AvailabilitySection({
               <th scope="col">End (local)</th>
               <th scope="col">Status</th>
               <th scope="col">Cause</th>
+              {canManage && <th scope="col">Remove</th>}
             </tr>
           </thead>
           <tbody>
             {availability.length === 0 ? (
               <tr>
-                <td colSpan={5} className="muted">
+                <td colSpan={canManage ? 6 : 5} className="muted">
                   No availability intervals recorded yet.
                 </td>
               </tr>
@@ -352,6 +471,17 @@ function AvailabilitySection({
                   <td>{fmtLocal(a.end_at, timezone)}</td>
                   <td>{a.status}</td>
                   <td>{a.cause ?? "—"}</td>
+                  {canManage && (
+                    <td>
+                      <button
+                        className="button small secondary"
+                        type="button"
+                        onClick={() => void send(`/api/v1/farm/availability/${a.id}`, null, "DELETE")}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))
             )}
@@ -376,7 +506,16 @@ function AvailabilitySection({
             Resource type
             <select
               value={values.resource_type}
-              onChange={(e) => setValues({ ...values, resource_type: e.target.value })}
+              onChange={(e) =>
+                setValues({
+                  ...values,
+                  resource_type: e.target.value,
+                  resource_ref:
+                    e.target.value === "MACHINE"
+                      ? (machines[0]?.ref ?? "")
+                      : (operators[0]?.ref ?? ""),
+                })
+              }
             >
               <option value="MACHINE">Machine</option>
               <option value="OPERATOR">Operator</option>
@@ -384,7 +523,10 @@ function AvailabilitySection({
           </label>
           <label>
             Resource ref
-            <select value={values.resource_ref} onChange={(e) => setValues({ ...values, resource_ref: e.target.value })}>
+            <select
+              value={values.resource_ref}
+              onChange={(e) => setValues({ ...values, resource_ref: e.target.value })}
+            >
               {(values.resource_type === "MACHINE" ? machines : operators).map((r) => (
                 <option key={r.ref} value={r.ref}>
                   {r.ref}
@@ -405,7 +547,10 @@ function AvailabilitySection({
           </label>
           <label>
             Status
-            <select value={values.status} onChange={(e) => setValues({ ...values, status: e.target.value })}>
+            <select
+              value={values.status}
+              onChange={(e) => setValues({ ...values, status: e.target.value })}
+            >
               <option value="AVAILABLE">Available</option>
               <option value="UNAVAILABLE">Unavailable</option>
             </select>
@@ -426,7 +571,7 @@ function StorageSection({
 }: {
   storage: StorageItem[];
   canManage: boolean;
-  send: (path: string, payload: unknown, method?: "POST" | "PATCH") => Promise<void>;
+  send: SendFn;
 }) {
   const [values, set, setValues, reset] = useFormFields({
     ref: "",
@@ -448,12 +593,13 @@ function StorageSection({
               <th scope="col">Name</th>
               <th scope="col">Capacity (t)</th>
               <th scope="col">Status</th>
+              {canManage && <th scope="col">Edit</th>}
             </tr>
           </thead>
           <tbody>
             {storage.length === 0 ? (
               <tr>
-                <td colSpan={5} className="muted">
+                <td colSpan={canManage ? 6 : 5} className="muted">
                   No storage or transport constraints recorded — the demo
                   fixture leaves this intentionally unconstrained.
                 </td>
@@ -466,6 +612,26 @@ function StorageSection({
                   <td>{s.name}</td>
                   <td className="num">{s.capacity_tonnes}</td>
                   <td>{s.status}</td>
+                  {canManage && (
+                    <td>
+                      <button
+                        className="button small secondary"
+                        type="button"
+                        onClick={() =>
+                          void send(
+                            `/api/v1/farm/storage/${s.ref}`,
+                            {
+                              status: s.status === "ACTIVE" ? "INACTIVE" : "ACTIVE",
+                              expected_version: s.state_version,
+                            },
+                            "PATCH",
+                          )
+                        }
+                      >
+                        {s.status === "ACTIVE" ? "Deactivate" : "Activate"}
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))
             )}
@@ -491,7 +657,10 @@ function StorageSection({
           </label>
           <label>
             Kind
-            <select value={values.kind} onChange={(e) => setValues({ ...values, kind: e.target.value })}>
+            <select
+              value={values.kind}
+              onChange={(e) => setValues({ ...values, kind: e.target.value })}
+            >
               <option value="STORAGE">Storage</option>
               <option value="TRANSPORT">Transport</option>
             </select>
@@ -502,7 +671,14 @@ function StorageSection({
           </label>
           <label>
             Capacity (tonnes)
-            <input type="number" min="0.01" step="0.01" value={values.capacity} onChange={set("capacity")} required />
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={values.capacity}
+              onChange={set("capacity")}
+              required
+            />
           </label>
           <button className="button" disabled={disabled} type="submit">
             Add storage/transport
@@ -515,16 +691,28 @@ function StorageSection({
 
 function TasksSection({
   tasks,
+  fields,
   timezone,
   canManage,
   send,
 }: {
   tasks: TaskItem[];
+  fields: { ref: string; name: string; state: string }[];
   timezone: string;
   canManage: boolean;
-  send: (path: string, payload: unknown, method?: "POST" | "PATCH") => Promise<void>;
+  send: SendFn;
 }) {
   const [completed, setCompleted] = useState<Record<string, string>>({});
+  const [values, set, setValues, reset] = useFormFields({
+    ref: "",
+    field_ref: fields[0]?.ref ?? "",
+    required: "80",
+    window_start: "2027-09-16T14:00:00+00:00",
+    window_end: "2027-09-16T18:00:00+00:00",
+    priority: "1",
+  });
+  const activeFields = fields.filter((f) => f.state === "ACTIVE");
+  const disabled = !(canManage && values.ref && values.field_ref && values.required);
 
   return (
     <div className="resource-block">
@@ -606,6 +794,73 @@ function TasksSection({
           </tbody>
         </table>
       </div>
+      {canManage && (
+        <form
+          className="form-grid"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send("/api/v1/farm/tasks", {
+              ref: values.ref,
+              field_ref: values.field_ref,
+              required_area_ac: Number(values.required),
+              window_start_at: values.window_start || undefined,
+              window_end_at: values.window_end || undefined,
+              priority: Number(values.priority),
+            }).then(reset);
+          }}
+        >
+          <h3 className="wide">Create a work task</h3>
+          <label>
+            Ref
+            <input value={values.ref} onChange={set("ref")} required />
+          </label>
+          <label>
+            Field
+            <select
+              value={values.field_ref}
+              onChange={(e) => setValues({ ...values, field_ref: e.target.value })}
+            >
+              {activeFields.map((f) => (
+                <option key={f.ref} value={f.ref}>
+                  {f.ref} — {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Required area (ac)
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={values.required}
+              onChange={set("required")}
+              required
+            />
+          </label>
+          <label>
+            Window start (UTC)
+            <input value={values.window_start} onChange={set("window_start")} />
+          </label>
+          <label>
+            Window end (UTC)
+            <input value={values.window_end} onChange={set("window_end")} />
+          </label>
+          <label>
+            Priority (1–10)
+            <input
+              type="number"
+              min="1"
+              max="10"
+              value={values.priority}
+              onChange={set("priority")}
+            />
+          </label>
+          <button className="button" disabled={disabled} type="submit">
+            Create task
+          </button>
+        </form>
+      )}
     </div>
   );
 }

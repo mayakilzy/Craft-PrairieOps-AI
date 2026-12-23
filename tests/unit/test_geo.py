@@ -125,14 +125,81 @@ class TestValidateGeometry:
 
     def test_two_part_multipolygon_sums(self):
         a = validate_geometry(_rect(0, 0, 0.01, 0.01))
-        b = validate_geometry(_rect(5, 5, 0.01, 0.01))
+        b = validate_geometry(_rect(2, 2, 0.01, 0.01))
         part_a = _rect(0, 0, 0.01, 0.01)["coordinates"]
-        part_b = _rect(5, 5, 0.01, 0.01)["coordinates"]
+        part_b = _rect(2, 2, 0.01, 0.01)["coordinates"]
         multi = validate_geometry({"type": "MultiPolygon", "coordinates": [part_a, part_b]})
         assert multi.valid
         assert multi.computed_area_ac == pytest.approx(
             a.computed_area_ac + b.computed_area_ac, abs=0.01
         )
+
+    def test_overlapping_multipolygon_parts_rejected(self):
+        """Review-01 Task 2: overlapping parts would inflate the acreage by
+        counting the shared area twice."""
+        overlap_a = _rect(0, 0, 0.02, 0.02)["coordinates"]
+        overlap_b = _rect(0.01, 0.01, 0.02, 0.02)["coordinates"]
+        res = validate_geometry({"type": "MultiPolygon", "coordinates": [overlap_a, overlap_b]})
+        assert not res.valid
+        assert "double-count" in res.first_error
+
+    def test_adjacent_multipolygon_parts_sharing_edge_accepted(self):
+        touching_b = _rect(0.01, 0, 0.01, 0.01)["coordinates"]  # shares x=0.01 edge
+        part_a = _rect(0, 0, 0.01, 0.01)["coordinates"]
+        res = validate_geometry({"type": "MultiPolygon", "coordinates": [part_a, touching_b]})
+        assert res.valid, res.first_error
+
+    def test_hole_outside_exterior_rejected(self):
+        """Review-01 Task 2: a hole must lie inside its exterior ring."""
+        outer = _rect(0, 0, 0.02, 0.02)
+        stray_hole = _rect(0.1, 0.1, 0.005, 0.005)  # completely outside
+        outer_ring = outer["coordinates"][0]
+        stray_ring = stray_hole["coordinates"][0]
+        res = validate_geometry({"type": "Polygon", "coordinates": [outer_ring, stray_ring]})
+        assert not res.valid
+        assert "not inside" in res.first_error
+
+    def test_overlapping_holes_rejected(self):
+        """Two holes sharing area would double-subtract and distort acreage."""
+        outer = _rect(0, 0, 0.02, 0.02)
+        hole_a = _rect(0.002, 0.002, 0.008, 0.008)
+        hole_b = _rect(0.006, 0.006, 0.008, 0.008)  # overlaps hole_a
+        res = validate_geometry(
+            {
+                "type": "Polygon",
+                "coordinates": [
+                    outer["coordinates"][0],
+                    hole_a["coordinates"][0],
+                    hole_b["coordinates"][0],
+                ],
+            }
+        )
+        assert not res.valid
+        assert "overlaps another hole" in res.first_error
+
+    def test_unreasonable_extent_rejected(self):
+        """A boundary spanning continents is not a field (extent guard)."""
+        res = validate_geometry(_rect(0, 0, 40.0, 20.0))
+        assert not res.valid
+        assert "spans more than" in res.first_error
+
+    def test_degenerate_collinear_ring_rejected_structurally(self):
+        """Zero-area garbage yields a structured error, never a crash."""
+        res = validate_geometry(
+            {
+                "type": "Polygon",
+                "coordinates": [[[0, 0], [1, 0], [2, 0], [0, 0]]],
+            }
+        )
+        assert not res.valid  # collinear ring → zero area
+        assert res.first_error  # structured message, no exception
+
+    def test_saskatchewan_scale_fixture_area(self):
+        """Realistic Prairie quarter-section scale: ~1.6 km² ≈ 400 ac."""
+        res = validate_geometry(_rect(-106.7, 51.9, 0.0155, 0.0145))
+        assert res.valid
+        # 0.0155° lon ≈ 1059 m; 0.0145° lat ≈ 1603 m → ~403 ac
+        assert 380.0 < res.computed_area_ac < 425.0
 
 
 class TestAreaComparison:
@@ -173,10 +240,17 @@ class TestOverlap:
         b = validate_geometry(_rect(1.0, 1.0, 0.01, 0.01))
         assert not geometries_overlap(a.geometry, b.geometry)
 
-    def test_touching_edges_detected(self):
+    def test_touching_edges_are_not_area_overlap(self):
+        """Review-01 Task 2: adjacent fields sharing only a boundary edge do
+        NOT overlap — boundary contact is distinguished from shared area.
+        (Expectation changed from the original review: previously any edge
+        contact counted as overlap.)"""
         a = validate_geometry(_rect(0, 0, 0.01, 0.01))
         b = validate_geometry(_rect(0.01, 0, 0.01, 0.01))  # shares the x=0.01 edge
-        assert geometries_overlap(a.geometry, b.geometry)
+        assert not geometries_overlap(a.geometry, b.geometry)
+        # …while genuinely crossing into the neighbour is still an overlap:
+        c = validate_geometry(_rect(0.005, 0.005, 0.01, 0.01))
+        assert geometries_overlap(a.geometry, c.geometry)
 
 
 class TestParseGeoJson:
