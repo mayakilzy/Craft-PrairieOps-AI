@@ -30,6 +30,7 @@ from .models import Field, Machine, OperatorResource, Season, StorageTransport, 
 from .router import (
     _field_geometry,
     _field_row,
+    _is_demo,
     _overlaps_for_geometry,
     _parse_utc,
     _require_farm_org,
@@ -103,7 +104,14 @@ def _source_hash(content: str) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
-def _float_field(row: dict, key: str, *, gt: float | None = None, le: float | None = None) -> float:
+def _float_field(
+    row: dict,
+    key: str,
+    *,
+    gt: float | None = None,
+    le: float | None = None,
+    ge: float | None = None,
+) -> float:
     try:
         value = float(str(row[key]).strip())
     except (KeyError, ValueError, TypeError):
@@ -112,6 +120,8 @@ def _float_field(row: dict, key: str, *, gt: float | None = None, le: float | No
         raise _RowError(key, f"'{key}' must be a finite number.")
     if gt is not None and value <= gt:
         raise _RowError(key, f"'{key}' must be greater than {gt}.")
+    if ge is not None and value < ge:
+        raise _RowError(key, f"'{key}' must be at least {ge}.")
     if le is not None and value > le:
         raise _RowError(key, f"'{key}' must be at most {le}.")
     return value
@@ -143,7 +153,7 @@ def _prepare_field_row(
     name = _str_field(row, "name", 200)
     crop_code = _str_field(row, "crop_code", 64)
     season_ref = _str_field(row, "season_ref", 64)
-    declared = _float_field(row, "declared_area_ac", gt=0)
+    declared = _float_field(row, "declared_area_ac", ge=geo.MIN_DECLARED_AREA_AC)
     season = _season_row(session, ctx, season_ref)
     if season is None:
         raise _RowError("season_ref", f"Season '{season_ref}' is not visible to your organization.")
@@ -626,6 +636,16 @@ def import_commit(
             422,
             "confirmation_required",
             "Import commit requires confirm=true after reviewing the preview.",
+        )
+    if body.disposable_demo and not _is_demo(request):
+        # Fail closed (pre-merge maintenance): the disposable acknowledgment
+        # is only meaningful inside an explicitly enabled demo environment —
+        # outside one it must not silently mark records as resettable.
+        raise ApiError(
+            400,
+            "demo_mode_required",
+            "disposable_demo requires an explicitly enabled demo environment; "
+            "this application is not running in demo mode.",
         )
     factory = request.app.state.session_factory
     with factory() as session:

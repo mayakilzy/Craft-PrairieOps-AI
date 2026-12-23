@@ -233,7 +233,9 @@ class FieldBody(BaseModel):
     name: str = PydField(min_length=1, max_length=200)
     crop_code: str = PydField(min_length=1, max_length=64)
     season_ref: str = PydField(min_length=1, max_length=64)
-    declared_area_ac: float = PydField(gt=0, allow_inf_nan=False)
+    declared_area_ac: float = PydField(  # persistence minimum (0.01 ac)
+        ge=geo.MIN_DECLARED_AREA_AC, allow_inf_nan=False
+    )
     geometry: dict
     crs: str | None = None
     accept_overlap: bool = False
@@ -242,7 +244,9 @@ class FieldBody(BaseModel):
 class FieldPatchBody(BaseModel):
     name: str | None = PydField(default=None, min_length=1, max_length=200)
     crop_code: str | None = PydField(default=None, min_length=1, max_length=64)
-    declared_area_ac: float | None = PydField(default=None, gt=0, allow_inf_nan=False)
+    declared_area_ac: float | None = PydField(  # persistence minimum (0.01 ac)
+        default=None, ge=geo.MIN_DECLARED_AREA_AC, allow_inf_nan=False
+    )
     geometry: dict | None = None
     crs: str | None = None
     state: str | None = None

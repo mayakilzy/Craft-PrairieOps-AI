@@ -6,6 +6,8 @@ import pytest
 
 from api.app.modules.farm.geo import (
     DEFAULT_AREA_TOLERANCE_PCT,
+    MIN_COMPUTED_AREA_AC,
+    MIN_DECLARED_AREA_AC,
     compare_area,
     geometries_overlap,
     parse_geojson_features,
@@ -306,9 +308,20 @@ class TestAreaComparison:
     def test_custom_tolerance(self):
         assert compare_area(100.0, 103.0, tolerance_pct=2.0)["status"] == "REVIEW_REQUIRED"
 
-    def test_negative_area_rejected(self):
-        with pytest.raises(ValueError):
-            compare_area(declared_ac=-1.0, computed_ac=10.0)
+    def test_nonpositive_declared_is_structural(self):
+        """Pre-merge maintenance: legacy zero/negative declared acreage must
+        compare structurally (REVIEW_REQUIRED), never raise — no legacy
+        record can break a field read."""
+        out = compare_area(declared_ac=0.0, computed_ac=10.0)
+        assert out["status"] == "REVIEW_REQUIRED"
+        assert out["difference_pct"] is None
+        out_neg = compare_area(declared_ac=-1.0, computed_ac=10.0)
+        assert out_neg["status"] == "REVIEW_REQUIRED"
+
+    def test_declared_minimum_constant(self):
+        """The declared and computed minimums share the persistence
+        precision of the acreage columns (Numeric(10, 2))."""
+        assert MIN_DECLARED_AREA_AC == MIN_COMPUTED_AREA_AC == 0.01
 
 
 class TestOverlap:

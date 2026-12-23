@@ -34,11 +34,14 @@ MAX_POLYGONS_PER_FEATURE = 64
 # lon or lat is not a field (a ~550 km box at Prairie latitudes) — rejected
 # as malformed input long before any area math runs.
 MAX_BBOX_SPAN_DEG = 5.0
-# Persistence precision: computed acreage is stored rounded to 0.01 ac, so a
-# positive geometry smaller than that would persist as 0 and break area
-# comparisons — it is rejected with a structured error instead (review-02
-# case 4).
+# Persistence precision: acreage columns store Numeric(10, 2), so both the
+# computed geometry area and the declared acreage must be at least 0.01 ac
+# — anything smaller would persist as 0 and break area comparisons. Tiny
+# geometries are rejected with a structured error (review-02 case 4);
+# declared values below the minimum are rejected at the API and import
+# boundary (pre-merge maintenance, P02 approval Step 1).
 MIN_COMPUTED_AREA_AC = 0.01
+MIN_DECLARED_AREA_AC = 0.01
 
 
 @dataclass
@@ -396,18 +399,18 @@ def compare_area(
 ) -> dict:
     """Declared vs computed acreage: both values retained, warning above tolerance.
 
-    A non-positive computed value cannot be compared arithmetically; it is
-    reported as REVIEW_REQUIRED (unusable computed acreage) instead of
-    raising, so every caller stays structural (review-02 case 4).
+    Total function (pre-merge maintenance): a non-positive declared OR
+    computed value — impossible through the API since the 0.01 ac minimum,
+    but possible in legacy rows — is reported as REVIEW_REQUIRED (invalid
+    or unusable acreage) instead of raising, so no legacy zero-area record
+    can turn a field read into an unhandled exception.
     """
-    if declared_ac <= 0:
-        raise ValueError("declared area must be positive")
-    if computed_ac <= 0:
+    if declared_ac <= 0 or computed_ac <= 0:
         return {
             "declared_area_ac": round(declared_ac, 2),
             "computed_area_ac": round(computed_ac, 2),
             "difference_ac": round(computed_ac - declared_ac, 2),
-            "difference_pct": 100.0,
+            "difference_pct": 100.0 if declared_ac > 0 else None,
             "tolerance_pct": tolerance_pct,
             "status": "REVIEW_REQUIRED",
         }
