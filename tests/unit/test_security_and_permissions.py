@@ -50,7 +50,13 @@ class TestPermissionMatrix:
         } <= perms
 
     def test_operator_is_least_privilege(self):
-        assert permissions_for_role("FARM_OPERATOR") == {"farm.read", "demo.login"}
+        # P03: operators may READ weather signals and windows (they work
+        # them) but cannot refresh sources, confirm readiness or evaluate.
+        assert permissions_for_role("FARM_OPERATOR") == {
+            "farm.read",
+            "signals.read",
+            "demo.login",
+        }
 
     def test_platform_admin_has_no_universal_farm_read(self):
         """P01-T02: administrators get no implicit access to farm records."""

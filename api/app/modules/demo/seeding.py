@@ -40,6 +40,13 @@ from ..governance.models import (
     Membership,
     Organization,
 )
+from ..signals.models import (
+    BaselineEvaluation,
+    OperationRule,
+    SignalSourceState,
+    WeatherSignal,
+    WorkWindowAssessment,
+)
 from ..system.models import SystemState
 
 FIXTURE_RELATIVE_PATH = Path("master-plan/fixtures/seed_scenario.json")
@@ -242,6 +249,7 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
 
     _seed_farm_profiles(session, data, orgs_by_ref)
     _seed_planner_resources(session, repo_root, orgs_by_ref, season, origin, source)
+    _seed_signals(session, data, orgs_by_ref, origin)
 
     session.flush()
     counts = {
@@ -250,9 +258,108 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
         "memberships": len(data["memberships"]),
         "seasons": 1,
         "fields": len(data["fields"]),
+        "signals": 2 * len({item["owner_org"] for item in data["fields"]}),
     }
     _write_seed_marker(session, repo_root, counts)
     return counts
+
+
+def _seed_signals(session: Session, data: dict, orgs_by_ref: dict, origin: str) -> None:
+    """P03 synthetic weather: one fresh + one expired signal per farm org,
+    SYNTHETIC source state and the illustrative DEMO_R1 rule from
+    signals_case.json (visibly labeled, never agronomic guidance).
+
+    The fresh signal is issued at seed time and expires three hours later —
+    the demo then shows honest staleness until an authorized refresh."""
+    farm_refs = sorted({item["owner_org"] for item in data["fields"]})
+    owner_by_org = {
+        m["org"]: m["user_id"]
+        for m in data["memberships"]
+        if m["org"] in farm_refs and "OWNER" in m.get("role", "")
+    }
+    now = dt.datetime.now(dt.UTC)
+    issued = now.replace(minute=0, second=0, microsecond=0)
+    for org_ref in farm_refs:
+        org = orgs_by_ref[org_ref]
+        existing = session.scalar(
+            select(WeatherSignal.id).where(WeatherSignal.org_id == org.id).limit(1)
+        )
+        if existing is None:  # insert-only; refresh creates newer rows
+            session.add(
+                WeatherSignal(
+                    id=demo_uuid("signal", f"{org_ref}:precip:fresh"),
+                    org_id=org.id,
+                    variable="precip_probability",
+                    value=0.20,
+                    unit="fraction",
+                    forecast=True,
+                    issued_at=issued,
+                    valid_from=issued,
+                    valid_to=issued + dt.timedelta(hours=1),
+                    expires_at=issued + dt.timedelta(hours=3),
+                    source="AgentCraft synthetic demo",
+                    origin=origin,
+                    demo=True,
+                )
+            )
+            session.add(
+                WeatherSignal(
+                    id=demo_uuid("signal", f"{org_ref}:precip:expired"),
+                    org_id=org.id,
+                    variable="precip_probability",
+                    value=0.55,
+                    unit="fraction",
+                    forecast=True,
+                    issued_at=issued - dt.timedelta(hours=5),
+                    valid_from=issued - dt.timedelta(hours=5),
+                    valid_to=issued - dt.timedelta(hours=4),
+                    expires_at=issued - dt.timedelta(hours=2),
+                    source="AgentCraft synthetic demo",
+                    origin=origin,
+                    demo=True,
+                )
+            )
+        state = session.scalar(select(SignalSourceState).where(SignalSourceState.org_id == org.id))
+        if state is None:
+            state = SignalSourceState(
+                id=demo_uuid("sigstate", org_ref),
+                org_id=org.id,
+            )
+            session.add(state)
+        state.mode = "SYNTHETIC"
+        state.state = "OK"
+        state.last_attempt_at = now
+        state.last_success_at = now
+        state.last_error = None
+        state.cached_signal_id = demo_uuid("signal", f"{org_ref}:precip:fresh")
+        state.origin = origin
+        state.demo = True
+        rule = session.scalar(
+            select(OperationRule).where(
+                OperationRule.org_id == org.id, OperationRule.rule_id == "DEMO_R1"
+            )
+        )
+        if rule is None:
+            session.add(
+                OperationRule(
+                    id=demo_uuid("rule", f"{org_ref}:DEMO_R1"),
+                    org_id=org.id,
+                    rule_id="DEMO_R1",
+                    version=1,
+                    operation="HARVEST",
+                    crop_codes_json='["*"]',
+                    requires_confirmed_readiness=True,
+                    conditions_json='{"max_precip_probability": 0.30, "freshness_required": true}',
+                    validation_status="ILLUSTRATIVE_DEMO",
+                    limitations=(
+                        "Illustrative operation threshold, not agronomic guidance "
+                        "(master-plan/fixtures/signals_case.json)."
+                    ),
+                    created_by_user_id=demo_uuid("user", owner_by_org.get(org_ref, "U_PLATFORM")),
+                    origin=origin,
+                    demo=True,
+                )
+            )
 
 
 def _seed_farm_profiles(session: Session, data: dict, orgs_by_ref: dict) -> None:
@@ -601,6 +708,11 @@ def ensure_reset_allowed(settings, session: Session) -> dict[str, Any]:
         StorageTransport,
         WorkTask,
         CropReadiness,
+        WeatherSignal,
+        OperationRule,
+        WorkWindowAssessment,
+        SignalSourceState,
+        BaselineEvaluation,
     ):
         foreign = session.scalar(
             select(model.id).where((model.origin != synthetic) & (~model.demo.is_(True))).limit(1)
@@ -648,6 +760,13 @@ def reset_demo_database(session: Session, repo_root: Path) -> dict[str, Any]:
         (AuthSession.active_org_id.in_(org_ids)) | (AuthSession.user_id.in_(user_ids)),
     )
     # P02 twin rows: field children first, then org-scoped resources.
+    # P03 signal rows: window assessments reference fields, so they are
+    # removed before the fields themselves (FK order).
+    _delete(WorkWindowAssessment, WorkWindowAssessment.org_id.in_(org_ids))
+    _delete(BaselineEvaluation, BaselineEvaluation.org_id.in_(org_ids))
+    _delete(OperationRule, OperationRule.org_id.in_(org_ids))
+    _delete(SignalSourceState, SignalSourceState.org_id.in_(org_ids))
+    _delete(WeatherSignal, WeatherSignal.org_id.in_(org_ids))
     _delete(CropReadiness, CropReadiness.org_id.in_(org_ids))
     _delete(WorkTask, WorkTask.org_id.in_(org_ids))
     _delete(ResourceAvailability, ResourceAvailability.org_id.in_(org_ids))

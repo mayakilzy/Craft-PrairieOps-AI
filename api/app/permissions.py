@@ -10,6 +10,9 @@ PERMISSIONS = {
     "farm.read": "view own organization's farm records",
     "farm.manage": "create and update the active farm's twin records (P02)",
     "farm.export": "export own organization's farm records",
+    # P03 climate and crop signals
+    "signals.read": "view the active organization's weather signals, windows and evaluations",
+    "signals.manage": "refresh sources, record readiness, rules, windows and evaluations (P03)",
     # governance of the active org
     "consent.manage": "create/revoke own organization's consent grants",
     "consent.read": "list own organization's consent grants",
@@ -27,6 +30,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "farm.read",
         "farm.manage",
         "farm.export",
+        "signals.read",
+        "signals.manage",
         "consent.manage",
         "consent.read",
         "team.manage",
@@ -39,6 +44,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "farm.read",
         "farm.manage",
         "farm.export",
+        "signals.read",
+        "signals.manage",
         "consent.manage",
         "consent.read",
         "audit.read",
@@ -46,8 +53,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "requests.read",
         "demo.login",
     },
-    "FARM_OPERATOR": {"farm.read", "demo.login"},
-    "FARM_ADVISOR": {"farm.read", "demo.login"},
+    "FARM_OPERATOR": {"farm.read", "signals.read", "demo.login"},
+    "FARM_ADVISOR": {"farm.read", "signals.read", "demo.login"},
     "INDUSTRIAL_ADMIN": {
         "team.manage",
         "audit.read",

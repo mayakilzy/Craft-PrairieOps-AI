@@ -222,6 +222,32 @@
       "approval": null,
       "revision": null,
       "evidence": null
+    },
+    {
+      "id": "P03",
+      "name": "Climate and crop signals, readiness and prediction",
+      "branch": "p03-signals",
+      "state": "READY_FOR_REVIEW",
+      "revision": "pending-commit",
+      "started": "2026-12-23",
+      "scope": [
+        "A weather/climate signals (adapters, caching, injected clock)",
+        "B crop readiness + work-window engine",
+        "C minimal functional interface",
+        "D transparent predictive evaluation (Brier baseline)"
+      ],
+      "evidence": {
+        "report": "docs/reports/P03_2026-12-23.md",
+        "verify_output": "docs/reports/assets_p03/verify_output.txt",
+        "acceptance_output": "docs/reports/assets_p03/acceptance_output.txt",
+        "screenshots": [
+          "docs/reports/assets_p03/signals_weather_crop_desktop.png",
+          "docs/reports/assets_p03/signals_hypothetical_desktop.png",
+          "docs/reports/assets_p03/signals_weather_crop_mobile.png"
+        ],
+        "tests_passed": 345,
+        "acceptance_checks": "P01 35/35 + P02 72/72 + P03 37/37 PASS"
+      }
     }
   ]
 }

@@ -362,6 +362,13 @@ body {
 .badge-origin-consented { background: #e5f0e6; color: var(--brand-dark); }
 .badge-origin-derived { background: #eee9f5; color: #4c3a72; }
 
+/* P03 signal states and window results (color is always paired with a text label) */
+.badge-ok { background: #e5f0e6; color: #2c5a34; }
+.badge-warn { background: #fdf3dd; color: #7a5b0c; }
+.badge-error { background: #f7e2e2; color: #8a3030; }
+.badge-missing { background: #eee9f5; color: #4c3a72; }
+.row-stale td { opacity: 0.7; background: #faf7ef; }
+
 /* tables */
 .table-scroll {
   overflow-x: auto;

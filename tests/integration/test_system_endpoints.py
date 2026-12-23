@@ -51,10 +51,11 @@ def test_ready_ok_when_migrated(seeded_client):
     body = res.json()
     assert body["status"] == "ready"
     assert body["database"]["migrations"] == "current"
-    # p02_0005 (P02 review-01): org-scoped references + demo flag.
-    assert body["database"]["revision"] == "p02_0005"
+    # p03_0006 (P03): climate and crop signals tables.
+    assert body["database"]["revision"] == "p03_0006"
     assert body["seed"]["seeded"] is True
     assert body["seed"]["counts"]["fields"] == 3
+    assert body["seed"]["counts"]["signals"] == 4
 
 
 def test_ready_error_envelope_shape(migrated_db, tmp_path):

@@ -18,9 +18,10 @@ import { LoadingState } from "../components/LoadingState";
 import { ProvenanceBadge } from "../components/ProvenanceBadge";
 import { FieldMap } from "../components/farm/FieldMap";
 import { ImportWizard } from "../components/farm/ImportWizard";
+import { SignalsPanel } from "../components/farm/SignalsPanel";
 import { ResourceCenter } from "../components/farm/ResourceTables";
 
-type Tab = "twin" | "resources" | "import";
+type Tab = "twin" | "resources" | "signals" | "import";
 
 /** Farm digital twin portal (P02): map, fields with validated geometry,
  * acreage/asset summary, resource center, work tasks and CSV/GeoJSON import.
@@ -91,6 +92,7 @@ export function FarmPortal() {
           [
             ["twin", "Digital twin"],
             ["resources", "Resources & work"],
+            ["signals", "Weather / crop"],
             ["import", "Import / export"],
           ] as [Tab, string][]
         ).map(([id, label]) => (
@@ -135,6 +137,16 @@ export function FarmPortal() {
           storage={storage.data?.items ?? []}
           tasks={tasks.data?.items ?? []}
           timezone={summary.data?.display_timezone ?? "UTC"}
+          canManage={canManage}
+          onChanged={reloadAll}
+        />
+      )}
+
+      {tab === "signals" && (
+        <SignalsPanel
+          fields={(fields.data?.items ?? [])
+            .filter((f) => f.state === "ACTIVE")
+            .map((f) => ({ ref: f.ref, name: f.name }))}
           canManage={canManage}
           onChanged={reloadAll}
         />

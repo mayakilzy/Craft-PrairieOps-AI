@@ -5,7 +5,45 @@
 **Status:** P00 + P01 APPROVED (merged `main` = `8eb7aa2` baseline with maintenance); P02 implemented + review-01 corrections, awaiting owner re-review
 **Last approved phase:** P01 (approved by Ayman, owner, 2026-12-23 — merged at `7c3a7de`, see PROGRESS.json)
 **P02 verification (review-02):** `python scripts/verify_phase.py P02` → exit 0, **8/8 steps, 289 tests passed** (66 unit, 194 integration, 29 UI, incl. forward-migration from p02_0004), acceptance P01 35/35 + **P02 72/72 PASS**. (Review-01 count corrected: 59/189/29 = 277.)
-**Next:** P03 — climate and crop signals, readiness and prediction (branch `p03-<name>` from the merged baseline; `main` at `b5b4351` = P02 APPROVED, verified 8/8 + 296 tests on the merged baseline). Approval record: docs/reports/P02_APPROVAL_2026-12-23.md
+**Next:** owner review of P03 (docs/reports/P03_2026-12-23.md) → approval → merge into `main` → P04 (optimization / harvest planning)
+
+## P03 — climate and crop signals, readiness and prediction (2026-12-23, READY_FOR_REVIEW)
+
+Implemented on branch `p03-signals` from the approved P02 baseline (b5b4351):
+
+- **Weather signals (A):** `api/app/modules/signals/` — normalized
+  WeatherSignal rows (source, issued/valid/expires, forecast vs observed,
+  value+unit, quality, provenance), adapter protocol with three explicit
+  modes (SYNTHETIC deterministic fixture generator; PUBLIC documented
+  connector with validated manual public ingest, live fetch disabled by
+  default — ECCC MSC GeoMet is the documented candidate; UNAVAILABLE),
+  last-valid-data cache with retrieval/error state, injected clock, no
+  silent synthetic fallback under any badge. Settings:
+  `PRAIRIEOPS_SIGNALS_MODE`, `PRAIRIEOPS_PUBLIC_ADAPTER_ENABLED`.
+- **Readiness & windows (B):** slot evaluator returns
+  ELIGIBLE/INELIGIBLE/UNKNOWN with reason codes and rule id+version; hard
+  closures take precedence; stale/missing inputs or unknown readiness
+  never grant eligibility; forecast candidates are uncertain estimates,
+  user-confirmed windows are separate, hypothetical scenarios carry
+  MANUAL_ASSUMPTION provenance and are never execution-ready; readiness
+  changes mark prior assessments stale (preserved, versioned) and emit
+  `farm.readiness.updated` domain events for the P04 planner.
+- **Interface (C):** Weather/Crop tab in the farm portal (signals table
+  with freshness badges and provenance, alerts, readiness form, window
+  assessment with reasons, confirm/hypothetical forms, baseline
+  evaluation panel) — desktop and mobile.
+- **Evaluation (D):** transparent baseline pipeline — validated
+  labels/issued timestamps (future-leakage records rejected),
+  chronological train/holdout split, constant empirical-rate baseline,
+  Brier score, counts and coverage, persisted versioned runs with data
+  lineage (fixture sha256) and limitations; INSUFFICIENT_DATA when
+  samples are too few. The signals_case.json fixture reproduces train
+  rate 0.5, holdout Brier 0.25, 4 train / 2 holdout — computed from the
+  records, never hardcoded.
+
+Verification: `python scripts/verify_phase.py P03` → exit 0, **9/9 steps,
+345 tests (93 unit, 220 integration, 32 UI)**; acceptance P01 35/35 +
+P02 72/72 + **P03 37/37 PASS**. Not merged; no P04 work started.
 
 ## P02 review-02 corrections (2026-12-23)
 
