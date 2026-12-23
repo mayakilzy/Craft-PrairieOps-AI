@@ -79,7 +79,7 @@
     {
       "id": "P02",
       "name": "Farm digital twin",
-      "state": "APPROVED",
+      "state": "MERGED",
       "approval": null,
       "revision": "f76dd14",
       "evidence": {
@@ -124,7 +124,8 @@
           "maintenance": "acreage persistence minimum, legacy zero-area safety, disposable_demo demo-mode guard (commit f76dd14, verify 8/8, 296 tests)",
           "evidence": "docs/reports/P02_APPROVAL_2026-12-23.md"
         }
-      ]
+      ],
+      "merge_commit": "b5b4351"
     },
     {
       "id": "P03",
