@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "plan_version": "1.0",
-  "active_phase": "P01",
+  "active_phase": "P02",
   "phases": [
     {
       "id": "P00",
@@ -30,9 +30,14 @@
     {
       "id": "P01",
       "name": "Identity and governance",
-      "state": "READY_FOR_REVIEW",
-      "approval": null,
-      "revision": "10d3d6a",
+      "state": "APPROVED",
+      "approval": {
+        "approved_by": "Ayman (owner)",
+        "approved_at": "2026-12-23",
+        "channel": "final review of review-02 corrective commit 6c98d9e (branch head d0ef882); report docs/reports/P01_REVIEW-02_2026-12-23.md",
+        "note": "P01 APPROVED — proceed to P02. No further corrective cycles; interpretations (consent categories, demo clock, PENDING scope withholding) accepted. Merge recorded in the documentation repository."
+      },
+      "revision": "6c98d9e",
       "review_iterations": [
         {
           "id": "review-01",

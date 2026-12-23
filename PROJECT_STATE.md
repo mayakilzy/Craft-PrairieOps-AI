@@ -1,11 +1,11 @@
 # Live project state
 
 **Package version:** 0.1.0 (implementation)
-**Active phase:** P01 — Identity and governance (READY_FOR_REVIEW after corrective iterations review-01 + review-02, branch `p01-governance`)
-**Status:** P00 APPROVED (baseline on `main` = 75b6247, published on GitHub); P01 review-02 (final corrective iteration) complete, awaiting owner approval
-**Last approved phase:** P00 (approved by Ayman, owner, 2026-12-22 — see PROGRESS.json)
-**P01 verification (review-02):** `python scripts/verify_phase.py P01` → exit 0, 7/7 steps, **159 tests passed** (25 unit, 114 integration, 20 UI), acceptance 35/35 PASS
-**Next:** owner reviews review-02 (docs/reports/P01_REVIEW-02_2026-12-23.md) → final approval → merge `p01-governance` into `main` → P02 (farm digital twin)
+**Active phase:** P02 — Farm digital twin (starting on branch `p02-farm-digital-twin` from the approved baseline)
+**Status:** P00 APPROVED (baseline 75b6247); **P01 APPROVED** (Ayman, owner, 2026-12-23 — final review of corrective commit `6c98d9e`, branch head `d0ef882`), merged into `main` (merge SHA recorded below)
+**Last approved phase:** P01 (approved by Ayman, owner, 2026-12-23 — see PROGRESS.json; approved with two corrective iterations, report docs/reports/P01_REVIEW-02_2026-12-23.md)
+**P01 verification (review-02, tested commit 6c98d9e):** `python scripts/verify_phase.py P01` → exit 0, 7/7 steps, **159 tests passed** (25 unit, 114 integration, 20 UI), acceptance 35/35 PASS
+**Next:** P02 implementation per master-plan/phases/P02 — no P03 or merge work before the owners review P02
 
 ## P01 review-01 corrections (2026-12-23)
 
