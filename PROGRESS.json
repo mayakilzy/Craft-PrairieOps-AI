@@ -81,7 +81,7 @@
       "name": "Farm digital twin",
       "state": "READY_FOR_REVIEW",
       "approval": null,
-      "revision": "pending-commit",
+      "revision": "2d96925",
       "evidence": {
         "report": "docs/reports/P02_2026-12-23.md",
         "branch": "p02-farm-digital-twin",
