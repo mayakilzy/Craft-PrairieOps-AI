@@ -77,9 +77,12 @@ def list_personas(request: Request) -> dict:
             .join(Organization, Organization.id == Membership.org_id)
             # Only intended synthetic demo records are ever exposed — and
             # memberships in non-synthetic organizations never appear either
-            # (review-02 Task 1).
+            # (review-02 Task 1). The membership row itself must be
+            # synthetic too (owner maintenance item): a non-synthetic
+            # membership between two synthetic records stays hidden.
             .where(
                 AppUser.origin == DEMO_SEED_ORIGIN.value,
+                Membership.origin == DEMO_SEED_ORIGIN.value,
                 Organization.origin == DEMO_SEED_ORIGIN.value,
             )
             .order_by(Organization.ref, Membership.role)

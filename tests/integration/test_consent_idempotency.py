@@ -129,7 +129,11 @@ def test_concurrent_retries_preserve_consistency(seeded_client):
     for t in threads:
         t.join(timeout=30)
 
-    # Both workers must have succeeded, with the same grant id.
+    # Both workers must have completed and recorded a response BEFORE any
+    # comparison (owner maintenance item: a silently-crashed thread that
+    # never wrote its result would otherwise look like success), and both
+    # must have succeeded with the same grant id.
+    assert set(results) == {"owner", "manager"}, results
     for name, res in results.items():
         assert res.status_code == 200, (name, res.text[:300])  # type: ignore[attr-defined]
     grant_ids = {results[name].json()["id"] for name in results}

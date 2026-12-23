@@ -93,6 +93,38 @@ def test_personas_hide_non_synthetic_memberships(seeded_client, seeded_db):
     assert "A Real Cooperative" not in text
 
 
+def test_personas_hide_non_synthetic_membership_rows(seeded_client, seeded_db):
+    """Owner maintenance item (post-approval): the membership row itself
+    must be synthetic. A non-synthetic membership between two synthetic
+    records (real-flow user, demo org) stays hidden from the helper."""
+    from api.app.db import create_session_factory
+    from api.app.modules.governance.models import AppUser, Membership, Organization
+
+    factory = create_session_factory(database_url=seeded_db)
+    with factory() as session:
+        synthetic_org = session.query(Organization).filter_by(ref="FARM_B").one()
+        synthetic_user = session.query(AppUser).filter_by(ref="U_FARM_A_OWNER").one()
+        session.add(
+            Membership(
+                id="real-membership-9102",
+                user_id=synthetic_user.id,
+                org_id=synthetic_org.id,
+                role="FARM_OPERATOR",
+                is_active=True,
+                origin="CONSENTED",  # non-synthetic membership row
+            )
+        )
+        session.commit()
+
+    owner = next(
+        p
+        for p in seeded_client.get("/api/v1/demo/personas").json()["items"]
+        if p["ref"] == "U_FARM_A_OWNER"
+    )
+    # Both sides are synthetic, but the membership row is not — hidden:
+    assert [m["org_ref"] for m in owner["memberships"]] == ["FARM_A"]
+
+
 def test_personas_disabled_outside_demo_mode(seeded_db):
     """P01-T06: the demo auth helper route is disabled in non-demo mode."""
     client = make_client(seeded_db, demo_mode=False)
