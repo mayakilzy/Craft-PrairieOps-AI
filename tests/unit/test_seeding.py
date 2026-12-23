@@ -123,3 +123,74 @@ def test_seed_is_idempotent(seeded_db):
     assert counts_1 == counts_2
     assert before == after == final
     assert len(final) == 3
+
+
+def test_seed_creates_planner_resources_for_farm_a(seeded_db):
+    """P02: planner_case.json resources become scoped twin records with
+    availability intervals and task windows derived from fixture slots."""
+    from api.app.modules.farm.models import (
+        FarmProfile,
+        Machine,
+        OperatorResource,
+        ResourceAvailability,
+        WorkTask,
+    )
+
+    factory = create_session_factory(database_url=seeded_db)
+    with factory() as session:
+        farm_a = session.scalar(select(Organization).where(Organization.ref == "FARM_A"))
+        machines = list(session.scalars(select(Machine)))
+        operators = list(session.scalars(select(OperatorResource)))
+        availabilities = list(session.scalars(select(ResourceAvailability)))
+        tasks = list(session.scalars(select(WorkTask)))
+        profiles = list(session.scalars(select(FarmProfile)))
+
+        assert [m.ref for m in machines] == ["C1"]
+        assert [m.org_id for m in machines] == [farm_a.id]
+        assert machines[0].rate_ac_per_h == 40
+        assert json.loads(machines[0].capabilities_json) == ["HARVEST"]
+        assert machines[0].origin == "SYNTHETIC"
+
+        assert [o.ref for o in operators] == ["O1"]
+        assert operators[0].max_scheduled_hours == 4
+
+        # Availability intervals derived from slot indexes 0..3 of the
+        # fixture horizon 2027-09-15T14:00Z, 60-minute slots.
+        assert len(availabilities) == 2
+        for row in availabilities:
+            assert row.start_at.isoformat().startswith("2027-09-15T14:00")
+            assert row.end_at.isoformat().startswith("2027-09-15T18:00")
+            assert row.status == "AVAILABLE"
+            assert row.source == "FIXTURE"
+
+        # Tasks: windows derived from each task's eligible slots.
+        by_ref = {t.ref: t for t in tasks}
+        assert set(by_ref) == {"F1", "F2"}
+        assert by_ref["F1"].window_end_at.isoformat().startswith("2027-09-15T16:00")
+        assert by_ref["F2"].window_end_at.isoformat().startswith("2027-09-15T18:00")
+        for task in tasks:
+            assert task.org_id == farm_a.id
+            assert float(task.remaining_area_ac) == 80.0
+            assert task.readiness == "READY"
+            assert task.status == "PENDING"
+            assert task.source_ref == "master-plan/fixtures/planner_case.json"
+
+        # Farm profiles for every org that owns fields:
+        assert {p.org_id for p in profiles} == {
+            o.id for o in session.scalars(select(Organization)) if o.ref in {"FARM_A", "FARM_B"}
+        }
+        profile = next(p for p in profiles if p.org_id == farm_a.id)
+        assert profile.timezone == "America/Regina"
+        assert profile.area_unit == "ac"
+
+
+def test_seed_computes_field_area_discrepancies(seeded_db):
+    """The fixture geometry deliberately diverges from the declared acreage;
+    seeding keeps both values and marks the comparison (ENGINES §1)."""
+    factory = create_session_factory(database_url=seeded_db)
+    with factory() as session:
+        f1 = session.scalar(select(Field).where(Field.ref == "F1"))
+        assert float(f1.declared_area_ac) == 80.0
+        assert 90.0 < float(f1.computed_area_ac) < 100.0
+        assert f1.area_comparison == "REVIEW_REQUIRED"
+        assert f1.state == "ACTIVE"

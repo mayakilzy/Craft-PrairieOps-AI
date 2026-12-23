@@ -1,0 +1,210 @@
+"""Unit tests for the pure-Python geospatial engine (P02, ENGINES §1)."""
+
+import math
+
+import pytest
+
+from api.app.modules.farm.geo import (
+    DEFAULT_AREA_TOLERANCE_PCT,
+    compare_area,
+    geometries_overlap,
+    parse_geojson_features,
+    validate_geometry,
+)
+
+
+def _rect(lon0, lat0, dlon, dlat):
+    return {
+        "type": "Polygon",
+        "coordinates": [
+            [
+                [lon0, lat0],
+                [lon0 + dlon, lat0],
+                [lon0 + dlon, lat0 + dlat],
+                [lon0, lat0 + dlat],
+                [lon0, lat0],
+            ]
+        ],
+    }
+
+
+F1_GEOMETRY = _rect(-106.7, 52.0, 0.01, 0.005)  # the seeded demo field
+
+
+class TestValidateGeometry:
+    def test_valid_rectangle_computes_geodesic_area(self):
+        res = validate_geometry(F1_GEOMETRY)
+        assert res.valid, res.first_error
+        # 0.01° lon × 0.005° lat at ~52°N ≈ 0.378 km² ≈ 93.5 acres.
+        assert 90.0 < res.computed_area_ac < 97.0
+        # Never degrees squared (0.01 × 0.005 = 5e-5):
+        assert res.computed_area_ac > 1.0
+        assert res.bbox == [-106.7, 52.0, -106.69, 52.005]
+        assert res.centroid[0] == pytest.approx(-106.695, abs=1e-9)
+
+    def test_area_matches_independent_planar_estimate(self):
+        res = validate_geometry(F1_GEOMETRY)
+        # Independent formula: equirectangular at mid-latitude.
+        r = 6378137.0
+        w = math.radians(0.01) * math.cos(math.radians(52.0025)) * r
+        h = math.radians(0.005) * r
+        expected_ac = w * h / 4046.8564224
+        assert res.computed_area_ac == pytest.approx(expected_ac, rel=0.01)
+
+    def test_unclosed_ring_rejected(self):
+        g = _rect(-1.0, -1.0, 0.1, 0.1)
+        g["coordinates"][0] = g["coordinates"][0][:-1]
+        res = validate_geometry(g)
+        assert not res.valid
+        assert any("not closed" in e.message for e in res.errors)
+
+    def test_self_intersecting_bowtie_rejected(self):
+        g = {
+            "type": "Polygon",
+            "coordinates": [
+                [[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]],
+            ],
+        }
+        res = validate_geometry(g)
+        assert not res.valid
+        assert any("self-intersecting" in e.message for e in res.errors)
+
+    def test_too_few_positions_rejected(self):
+        res = validate_geometry({"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [0, 0]]]})
+        assert not res.valid
+        assert any("at least 4" in e.message for e in res.errors)
+
+    def test_out_of_range_coordinates_rejected(self):
+        g = _rect(0, 0, 0.1, 0.1)
+        g["coordinates"][0][1] = [0.05, 95.0]
+        res = validate_geometry(g)
+        assert not res.valid
+        assert any("outside lon/lat" in e.message for e in res.errors)
+
+    def test_non_finite_coordinates_rejected(self):
+        g = _rect(0, 0, 0.1, 0.1)
+        g["coordinates"][0][1] = [float("nan"), 0.05]
+        res = validate_geometry(g)
+        assert not res.valid
+        assert any("non-finite" in e.message for e in res.errors)
+
+    def test_unsupported_crs_rejected_before_geometry(self):
+        res = validate_geometry(F1_GEOMETRY, crs="EPSG:26913")
+        assert not res.valid
+        assert res.errors[0].field == "crs"
+        assert "26913" in res.errors[0].message
+
+    def test_accepted_crs_spellings(self):
+        for crs in (None, "EPSG:4326", "urn:ogc:def:crs:OGC:1.3:CRS84"):
+            assert validate_geometry(F1_GEOMETRY, crs=crs).valid
+
+    def test_wrong_geometry_type_rejected(self):
+        res = validate_geometry({"type": "Point", "coordinates": [0, 0]})
+        assert not res.valid
+        assert any("Polygon" in e.message for e in res.errors)
+
+    def test_multipolygon_with_hole_subtracts(self):
+        outer = _rect(0, 0, 0.02, 0.02)
+        hole = _rect(0.005, 0.005, 0.005, 0.005)
+        multi = {
+            "type": "MultiPolygon",
+            "coordinates": [
+                [
+                    outer["coordinates"][0],
+                    hole["coordinates"][0],
+                ]
+            ],
+        }
+        res = validate_geometry(multi)
+        assert res.valid, res.first_error
+        outer_only = validate_geometry(outer)
+        hole_only = validate_geometry(hole)
+        assert res.computed_area_ac == pytest.approx(
+            outer_only.computed_area_ac - hole_only.computed_area_ac, abs=0.02
+        )
+
+    def test_two_part_multipolygon_sums(self):
+        a = validate_geometry(_rect(0, 0, 0.01, 0.01))
+        b = validate_geometry(_rect(5, 5, 0.01, 0.01))
+        part_a = _rect(0, 0, 0.01, 0.01)["coordinates"]
+        part_b = _rect(5, 5, 0.01, 0.01)["coordinates"]
+        multi = validate_geometry({"type": "MultiPolygon", "coordinates": [part_a, part_b]})
+        assert multi.valid
+        assert multi.computed_area_ac == pytest.approx(
+            a.computed_area_ac + b.computed_area_ac, abs=0.01
+        )
+
+
+class TestAreaComparison:
+    def test_within_tolerance(self):
+        out = compare_area(declared_ac=100.0, computed_ac=102.0)
+        assert out["status"] == "WITHIN_TOLERANCE"
+        assert out["difference_pct"] == 2.0
+
+    def test_review_required_above_default_5pct(self):
+        out = compare_area(declared_ac=100.0, computed_ac=106.0)
+        assert out["status"] == "REVIEW_REQUIRED"
+        assert out["tolerance_pct"] == DEFAULT_AREA_TOLERANCE_PCT
+        # Both values retained, difference explicit:
+        assert out["declared_area_ac"] == 100.0
+        assert out["computed_area_ac"] == 106.0
+        assert out["difference_ac"] == 6.0
+
+    def test_custom_tolerance(self):
+        assert compare_area(100.0, 103.0, tolerance_pct=2.0)["status"] == "REVIEW_REQUIRED"
+
+    def test_negative_area_rejected(self):
+        with pytest.raises(ValueError):
+            compare_area(declared_ac=-1.0, computed_ac=10.0)
+
+
+class TestOverlap:
+    def test_identical_geometry_overlaps(self):
+        a = validate_geometry(F1_GEOMETRY)
+        assert geometries_overlap(a.geometry, a.geometry)
+
+    def test_partial_overlap(self):
+        a = validate_geometry(_rect(0, 0, 0.02, 0.02))
+        b = validate_geometry(_rect(0.01, 0.01, 0.02, 0.02))
+        assert geometries_overlap(a.geometry, b.geometry)
+
+    def test_disjoint_do_not_overlap(self):
+        a = validate_geometry(_rect(0, 0, 0.01, 0.01))
+        b = validate_geometry(_rect(1.0, 1.0, 0.01, 0.01))
+        assert not geometries_overlap(a.geometry, b.geometry)
+
+    def test_touching_edges_detected(self):
+        a = validate_geometry(_rect(0, 0, 0.01, 0.01))
+        b = validate_geometry(_rect(0.01, 0, 0.01, 0.01))  # shares the x=0.01 edge
+        assert geometries_overlap(a.geometry, b.geometry)
+
+
+class TestParseGeoJson:
+    def test_feature_collection(self):
+        doc = {
+            "type": "FeatureCollection",
+            "features": [{"type": "Feature", "properties": {"ref": "F9"}, "geometry": F1_GEOMETRY}],
+        }
+        feats, issues = parse_geojson_features(doc)
+        assert not issues
+        assert len(feats) == 1 and feats[0]["properties"]["ref"] == "F9"
+
+    def test_single_feature(self):
+        feats, issues = parse_geojson_features(
+            {"type": "Feature", "properties": {}, "geometry": F1_GEOMETRY}
+        )
+        assert not issues and len(feats) == 1
+
+    def test_invalid_json_string(self):
+        feats, issues = parse_geojson_features("{not json")
+        assert feats == [] and "Invalid JSON" in issues[0].message
+
+    def test_bare_geometry_rejected(self):
+        feats, issues = parse_geojson_features(F1_GEOMETRY)
+        assert feats == []
+        assert any("Feature" in i.message for i in issues)
+
+    def test_empty_collection_rejected(self):
+        feats, issues = parse_geojson_features({"type": "FeatureCollection", "features": []})
+        assert feats == []
+        assert any("non-empty" in i.message for i in issues)

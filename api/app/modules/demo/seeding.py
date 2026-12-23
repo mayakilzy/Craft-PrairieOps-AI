@@ -18,7 +18,19 @@ from sqlalchemy.orm import Session
 from ...ids import demo_uuid
 from ...provenance import DEMO_SEED_ORIGIN
 from ...security import hash_password
-from ..farm.models import Field, Season
+from ..farm import geo
+from ..farm.models import (
+    CropReadiness,
+    DomainEvent,
+    FarmProfile,
+    Field,
+    Machine,
+    OperatorResource,
+    ResourceAvailability,
+    Season,
+    StorageTransport,
+    WorkTask,
+)
 from ..governance.models import (
     AppUser,
     AuditEvent,
@@ -31,6 +43,7 @@ from ..governance.models import (
 from ..system.models import SystemState
 
 FIXTURE_RELATIVE_PATH = Path("master-plan/fixtures/seed_scenario.json")
+PLANNER_RELATIVE_PATH = Path("master-plan/fixtures/planner_case.json")
 SEED_STATE_KEY = "demo_seed"
 
 ROLE_LABELS = {
@@ -102,6 +115,7 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
     # Fail closed on any fixture reference that collides with a
     # non-synthetic record — before a single row is mutated (review-02 Task 1).
     _ensure_no_fixture_conflicts(session, data, origin)
+    _ensure_no_planner_conflicts(session, origin)
 
     orgs_by_ref: dict[str, Organization] = {}
     for item in data["organizations"]:
@@ -196,6 +210,23 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
         field.region_id = data.get("region_id")
         field.origin = origin
         field.source_ref = source
+        field.state = "ACTIVE"
+        field.state_version = field.state_version or 1
+        # P02: the seeded geometry is validated by the same engine the API
+        # uses; declared and computed acreage stay separate (ENGINES §1 —
+        # the fixture deliberately does not match them).
+        geo_result = geo.validate_geometry(item["geometry"])
+        if geo_result.valid:
+            field.computed_area_ac = geo_result.computed_area_ac
+            field.area_comparison = geo.compare_area(
+                item["declared_area_ac"], geo_result.computed_area_ac
+            )["status"]
+        else:
+            field.computed_area_ac = None
+            field.area_comparison = "DECLARED_ONLY"
+
+    _seed_farm_profiles(session, data, orgs_by_ref)
+    _seed_planner_resources(session, repo_root, orgs_by_ref, season, origin, source)
 
     session.flush()
     counts = {
@@ -207,6 +238,147 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
     }
     _write_seed_marker(session, repo_root, counts)
     return counts
+
+
+def _seed_farm_profiles(session: Session, data: dict, orgs_by_ref: dict) -> None:
+    """Farm setup for every org that owns fields (FARM-01: region/timezone/units)."""
+    org_refs_with_fields = {item["owner_org"] for item in data["fields"]}
+    for org_ref in sorted(org_refs_with_fields):
+        profile = session.scalar(
+            select(FarmProfile).where(FarmProfile.org_id == orgs_by_ref[org_ref].id)
+        )
+        if profile is None:
+            profile = FarmProfile(id=demo_uuid("profile", org_ref), org_id=orgs_by_ref[org_ref].id)
+            session.add(profile)
+        profile.region_id = data.get("region_id")
+        profile.timezone = data.get("timezone")
+        profile.area_unit = "ac"
+        profile.origin = "SYNTHETIC"
+
+
+def _seed_planner_resources(
+    session: Session,
+    repo_root: Path,
+    orgs_by_ref: dict,
+    season: Season,
+    origin: str,
+    source: str,
+) -> None:
+    """FARM_A resources and work from master-plan/fixtures/planner_case.json
+    (seed fixture instruction: transform stable fixture IDs into scoped DB
+    identifiers). Availability intervals and task windows are derived from
+    the fixture's slot indexes against its horizon — no invented data."""
+    planner_path = repo_root / "master-plan" / "fixtures" / "planner_case.json"
+    if not planner_path.is_file():
+        return
+    case = json.loads(planner_path.read_text())
+    farm_org = orgs_by_ref.get("FARM_A")
+    if farm_org is None:
+        return
+    horizon = dt.datetime.fromisoformat(case["horizon_start"].replace("Z", "+00:00"))
+    slot = dt.timedelta(minutes=case["slot_minutes"])
+
+    def _slot_bounds(slot_indexes: list[int]) -> tuple[dt.datetime, dt.datetime]:
+        return horizon + slot * min(slot_indexes), horizon + slot * (max(slot_indexes) + 1)
+
+    # Sessions run with autoflush=False; flush the pending field rows so the
+    # task seeding below can see them.
+    session.flush()
+    field_by_ref = {
+        f.ref: f for f in session.scalars(select(Field).where(Field.owner_org_id == farm_org.id))
+    }
+
+    for machine in case["machines"]:
+        row = session.scalar(select(Machine).where(Machine.ref == machine["id"]))
+        if row is None:
+            row = Machine(id=demo_uuid("machine", machine["id"]), ref=machine["id"])
+            session.add(row)
+        row.org_id = farm_org.id
+        row.name = f"Demo combine {machine['id']}"
+        row.equipment_type = "COMBINE"
+        row.capabilities_json = json.dumps(machine["capabilities"])
+        row.rate_ac_per_h = machine["rate_ac_per_h"]
+        row.rate_unit = case["rate_unit"]
+        row.status = "ACTIVE"
+        row.origin = origin
+        row.source_ref = str(PLANNER_RELATIVE_PATH)
+        start, end = _slot_bounds(machine["available_slots"])
+        _upsert_availability(session, farm_org, "MACHINE", machine["id"], start, end, origin)
+
+    for operator in case["operators"]:
+        row = session.scalar(select(OperatorResource).where(OperatorResource.ref == operator["id"]))
+        if row is None:
+            row = OperatorResource(id=demo_uuid("operator", operator["id"]), ref=operator["id"])
+            session.add(row)
+        row.org_id = farm_org.id
+        row.name = f"Demo operator {operator['id']}"
+        row.capabilities_json = json.dumps(operator["capabilities"])
+        row.max_scheduled_hours = operator["max_scheduled_hours"]
+        row.status = "ACTIVE"
+        row.origin = origin
+        row.source_ref = str(PLANNER_RELATIVE_PATH)
+        start, end = _slot_bounds(operator["available_slots"])
+        _upsert_availability(session, farm_org, "OPERATOR", operator["id"], start, end, origin)
+
+    for task in case["tasks"]:
+        field = field_by_ref.get(task["id"])
+        if field is None:
+            continue
+        row = session.scalar(
+            select(WorkTask).where(WorkTask.org_id == farm_org.id, WorkTask.ref == task["id"])
+        )
+        if row is None:
+            row = WorkTask(id=demo_uuid("task", task["id"]), ref=task["id"])
+            session.add(row)
+        row.org_id = farm_org.id
+        row.field_id = field.id
+        row.operation = case["operation"]
+        row.required_area_ac = task["remaining_area_ac"]
+        row.remaining_area_ac = task["remaining_area_ac"]
+        # Fixture readiness is confirmed for the demo only; kept labeled.
+        row.readiness = "READY"
+        start, end = _slot_bounds(task["eligible_slots"])
+        row.window_start_at = start
+        row.window_end_at = end
+        row.required_capability = task["required_capability"]
+        row.priority = case["priority"]["default"]
+        row.status = "PENDING"
+        row.origin = origin
+        row.source_ref = str(PLANNER_RELATIVE_PATH)
+
+
+def _upsert_availability(
+    session: Session,
+    farm_org,
+    resource_type: str,
+    resource_ref: str,
+    start: dt.datetime,
+    end: dt.datetime,
+    origin: str,
+) -> None:
+    row = session.scalar(
+        select(ResourceAvailability).where(
+            ResourceAvailability.org_id == farm_org.id,
+            ResourceAvailability.resource_type == resource_type,
+            ResourceAvailability.resource_ref == resource_ref,
+        )
+    )
+    if row is None:
+        row = ResourceAvailability(
+            id=demo_uuid("availability", f"{resource_type}:{resource_ref}"),
+            org_id=farm_org.id,
+            resource_type=resource_type,
+            resource_ref=resource_ref,
+            start_at=start,
+            end_at=end,
+            status="AVAILABLE",
+            source="FIXTURE",
+            origin=origin,
+        )
+        session.add(row)
+    else:
+        row.start_at = start
+        row.end_at = end
 
 
 def _write_seed_marker(session: Session, repo_root: Path, counts: dict[str, int]) -> None:
@@ -289,6 +461,24 @@ def _ensure_no_fixture_conflicts(session: Session, data: dict, origin: str) -> N
         )
 
 
+def _ensure_no_planner_conflicts(session: Session, origin: str) -> None:
+    """Same fail-closed rule for the planner_case resource refs (P02)."""
+    for model, refs, label in (
+        (Machine, ["C1"], "machine"),
+        (OperatorResource, ["O1"], "operator"),
+        (WorkTask, ["F1", "F2"], "task"),
+    ):
+        row = session.scalar(
+            select(model.ref).where(model.ref.in_(refs), model.origin != origin).limit(1)
+        )
+        if row is not None:
+            raise SeedConflict(
+                "conflicting_fixture_reference",
+                f"Seed refused: planner fixture {label} reference '{row}' already belongs "
+                "to a non-synthetic record; seeding must not relabel or overwrite it.",
+            )
+
+
 def ensure_reset_allowed(settings, session: Session) -> dict[str, Any]:
     """Guard shared by the API endpoint and the CLI: demo mode + demo-seeded DB.
 
@@ -310,7 +500,20 @@ def ensure_reset_allowed(settings, session: Session) -> dict[str, Any]:
             "database; reset would not be confined to demo data.",
         )
     synthetic = DEMO_SEED_ORIGIN.value
-    for model in (Organization, AppUser, Membership, Season, Field):
+    for model in (
+        Organization,
+        AppUser,
+        Membership,
+        Season,
+        Field,
+        FarmProfile,
+        Machine,
+        OperatorResource,
+        ResourceAvailability,
+        StorageTransport,
+        WorkTask,
+        CropReadiness,
+    ):
         foreign = session.scalar(select(model.id).where(model.origin != synthetic).limit(1))
         if foreign is not None:
             raise ResetRefused(
@@ -339,6 +542,7 @@ def reset_demo_database(session: Session, repo_root: Path) -> dict[str, Any]:
             session.delete(row)
 
     # Children first (FK order); governance tables scoped to demo rows.
+    _delete(DomainEvent, DomainEvent.org_id.in_(org_ids))
     _delete(DataRequest, DataRequest.org_id.in_(org_ids))
     _delete(AuditEvent, AuditEvent.org_id.in_(org_ids))
     _delete(
@@ -349,6 +553,14 @@ def reset_demo_database(session: Session, repo_root: Path) -> dict[str, Any]:
         AuthSession,
         (AuthSession.active_org_id.in_(org_ids)) | (AuthSession.user_id.in_(user_ids)),
     )
+    # P02 twin rows: field children first, then org-scoped resources.
+    _delete(CropReadiness, CropReadiness.org_id.in_(org_ids))
+    _delete(WorkTask, WorkTask.org_id.in_(org_ids))
+    _delete(ResourceAvailability, ResourceAvailability.org_id.in_(org_ids))
+    _delete(Machine, Machine.org_id.in_(org_ids))
+    _delete(OperatorResource, OperatorResource.org_id.in_(org_ids))
+    _delete(StorageTransport, StorageTransport.org_id.in_(org_ids))
+    _delete(FarmProfile, FarmProfile.org_id.in_(org_ids))
     _delete(Field, Field.owner_org_id.in_(org_ids))
     _delete(
         Membership,

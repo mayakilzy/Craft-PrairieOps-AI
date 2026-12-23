@@ -51,8 +51,8 @@ def test_ready_ok_when_migrated(seeded_client):
     body = res.json()
     assert body["status"] == "ready"
     assert body["database"]["migrations"] == "current"
-    # p01_0003 (review-01): consent idempotency index scoped per owner org.
-    assert body["database"]["revision"] == "p01_0003"
+    # p02_0004 (P02): farm digital twin tables + computed acreage backfill.
+    assert body["database"]["revision"] == "p02_0004"
     assert body["seed"]["seeded"] is True
     assert body["seed"]["counts"]["fields"] == 3
 

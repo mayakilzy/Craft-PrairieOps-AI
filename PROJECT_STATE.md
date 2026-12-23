@@ -1,12 +1,50 @@
 # Live project state
 
 **Package version:** 0.1.0 (implementation)
-**Active phase:** P02 — Farm digital twin (starting on branch `p02-farm-digital-twin` from the approved baseline)
-**Status:** P00 APPROVED (baseline 75b6247); **P01 APPROVED** (Ayman, owner, 2026-12-23 — final review of corrective commit `6c98d9e`, branch head `d0ef882`), merged into `main` at `7c3a7deee6e52f170406fdd8753820a036b0e0b2`
-**P01 verification on the merged baseline (`main`):** `python scripts/verify_phase.py P01` → exit 0, 7/7 steps, 159 tests passed, acceptance 35/35 PASS (rerun after merge; log in the documentation repository under `Craft-PrairieOps-AI/P01/approval/`)
-**Last approved phase:** P01 (approved by Ayman, owner, 2026-12-23 — see PROGRESS.json; approved with two corrective iterations, report docs/reports/P01_REVIEW-02_2026-12-23.md)
-**P01 verification (review-02, tested commit 6c98d9e):** `python scripts/verify_phase.py P01` → exit 0, 7/7 steps, **159 tests passed** (25 unit, 114 integration, 20 UI), acceptance 35/35 PASS
-**Next:** P02 implementation per master-plan/phases/P02 — no P03 or merge work before the owners review P02
+**Active phase:** P02 — Farm digital twin (READY_FOR_REVIEW, branch `p02-farm-digital-twin`)
+**Status:** P00 + P01 APPROVED (merged `main` = `8eb7aa2` baseline with maintenance); P02 implemented, awaiting owner review
+**Last approved phase:** P01 (approved by Ayman, owner, 2026-12-23 — merged at `7c3a7de`, see PROGRESS.json)
+**P02 verification:** `python scripts/verify_phase.py P02` → exit 0, **8/8 steps, 243 tests passed** (28 unit, 190 integration, 25 UI), acceptance P01 35/35 + **P02 50/50 PASS**
+**Next:** owner review of P02 (docs/reports/P02_2026-12-23.md) → approval → merge into `main` → P03 (signals & prediction)
+
+## P02 implementation summary (2026-12-23)
+
+- **Geospatial engine** (`api/app/modules/farm/geo.py`): pure-Python GeoJSON
+  Polygon/MultiPolygon validation (type, finite/range coordinates, closed
+  rings, self-intersection, positive area, supported CRS), spherical
+  geodesic acreage (never degrees squared), bbox/centroid, overlap
+  detection — no external spatial library, fully offline and deterministic.
+- **Data model** (migration `p02_0004`): farm profiles (region/IANA
+  timezone/units), org-scoped seasons with crop windows, fields with
+  computed acreage kept SEPARATE from declared (WITHIN_TOLERANCE /
+  REVIEW_REQUIRED at the documented 5% demo tolerance), crop readiness
+  records, machines, operator resources, explicit availability intervals,
+  storage/transport (tonnes), work tasks (no negative area / no
+  over-completion), and transactional domain events (CONTRACTS §5 envelope)
+  for the later planner. Existing fields backfilled by the migration using
+  the same geo engine.
+- **Import/export** (`farm/exchange.py`): GeoJSON field import and CSV
+  import for fields/machines/operators/tasks with documented schemas and
+  units; preview parses and validates WITHOUT writes; commit is atomic or
+  per-row with explicit confirmation; duplicate identifiers (in-file and
+  against existing records) and repeat sources (content hash) are
+  recognized and refused — no silent repair, unbounded input rejected.
+  Authorized exports: fields CSV (P01 shape extended), fields GeoJSON with
+  provenance/units, resources CSV per type.
+- **API surface**: 20 farm routes (seasons, fields CRUD + archive guard,
+  readiness, summary with acreage/assets/freshness/overlap pairs,
+  machines/operators/availability/storage/tasks) — all org-scoped, writes
+  behind `farm.manage` + CSRF, version guards on updates, same-season
+  overlap requires explicit `accept_overlap` acknowledgement (ENGINES §1).
+- **Frontend**: FarmPortal rebuilt as a tabbed portal — local vector SVG
+  field map (no basemap dependency, overlap highlighting), summary cards,
+  fields table with area-review badges, resource center with compact forms,
+  work task completion, and the import wizard (preview → review → commit).
+  Responsive: verified at 375px with no horizontal overflow.
+- **Seeding**: planner_case.json resources/tasks become scoped records
+  (machine C1, operator O1, availability intervals and task windows derived
+  from fixture slots); farm profiles for field-owning orgs; reset extended
+  to the new tables with the same fail-closed guards.
 
 ## P01 review-01 corrections (2026-12-23)
 
@@ -51,7 +89,7 @@ with proven cross-tenant deny, consent lifecycle (create/list/revoke/received, s
 scoped projection, expiry via demo clock, version conflicts, idempotency keys), team
 management (org-type roles, no self-promotion), org-scoped audit trail, PENDING data
 requests, and demo isolation (persona login + demo routes disabled outside demo mode).
-159 passing tests (25 unit, 114 integration, 20 UI). Master plan preserved unchanged.
+243 passing tests (28 unit, 190 integration, 25 UI). Master plan preserved unchanged.
 
 ## Decisions in force
 
@@ -72,14 +110,16 @@ requests, and demo isolation (persona login + demo routes disabled outside demo 
 
 ## Latest validation
 
-- `python scripts/verify_phase.py P01` → exit 0, 7/7 steps (backend lint/format,
-  web typecheck/lint/build, tests, acceptance), **159 tests passed** (25 unit,
-  114 integration, 20 UI).
-- `bash scripts/acceptance_p01.sh` → 35/35 PASS against a live server (T01–T06),
-  output saved at docs/reports/assets_p01/acceptance_output.txt.
-- Upgrade path verified on a real p01_0002 database (seeded, with grants) → p01_0003.
-- Evidence: docs/reports/P01_2026-12-22.md, docs/reports/P01_REVIEW-01_2026-12-23.md,
-  docs/reports/P01_REVIEW-02_2026-12-23.md, screenshots in docs/reports/assets_p01/.
+- `python scripts/verify_phase.py P02` → exit 0, 8/8 steps (backend lint/format,
+  web typecheck/lint/build, tests, acceptance-p01, acceptance-p02),
+  **243 tests passed** (28 unit, 190 integration, 25 UI).
+- `bash scripts/acceptance_p02.sh` → **50/50 PASS** against a live server
+  (T01–T06), output at docs/reports/assets_p02/acceptance_output.txt.
+- `bash scripts/acceptance_p01.sh` → 35/35 PASS (cumulative regression).
+- Upgrade path verified on a real p01_0002 database (legacy rows + grant) →
+  p01_0003 → p02_0004 including the computed-acreage backfill.
+- Evidence: docs/reports/P02_2026-12-23.md, screenshots (desktop + mobile) in
+  docs/reports/assets_p02/, all prior P00/P01 evidence preserved.
 
 ## Known blockers / honest limits
 
@@ -90,6 +130,10 @@ requests, and demo isolation (persona login + demo routes disabled outside demo 
 - request_summary/field_summary field split and the PENDING-scope withholding in the
   received listing are documented interpretations — adjustable on reviewer feedback.
 - No field data, live OEM access, production agronomy calibration or partners assumed.
+- P02: the map is a local vector rendering (no basemap tiles by design — offline
+  first); readiness windows/rule engine, forecasts and planning are P03/P04 scope;
+  the demo fixture leaves storage/transport intentionally unconstrained; domain
+  events are recorded but not yet consumed (planner arrives in P04).
 
 ## Navigation
 

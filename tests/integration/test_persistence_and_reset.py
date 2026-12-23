@@ -28,9 +28,16 @@ def test_record_survives_app_restart(seeded_db):
 
 
 def test_upgrade_from_p01_0002_history(tmp_path):
-    """Review-01 final verification: an existing P00/P01 database (revision
-    p01_0002, already holding a grant with an idempotency key) upgrades to
-    head (p01_0003) without data loss."""
+    """Upgrade path from a real P01-era database: a p01_0002 database
+    (organizations, users, fields, a legacy idempotency-keyed grant) runs
+    `alembic upgrade head` — p01_0003 re-scopes idempotency keys, p02_0004
+    adds the twin tables and backfills computed acreage from the stored
+    geometry — with no data loss.
+
+    The P01-era rows are inserted directly (the current seeder requires the
+    head schema), which also mirrors a real legacy database more closely
+    than re-running today's seed.
+    """
     import os
     from datetime import UTC, datetime
 
@@ -39,9 +46,7 @@ def test_upgrade_from_p01_0002_history(tmp_path):
     from sqlalchemy import text
 
     from api.app.db import create_session_factory
-    from api.app.modules.demo.seeding import seed_database
     from api.app.modules.governance.models import ConsentGrant
-    from api.app.paths import repo_root
 
     url = f"sqlite:///{tmp_path / 'upgrade.db'}"
     os.environ["PRAIRIEOPS_DATABASE_URL"] = url
@@ -51,32 +56,82 @@ def test_upgrade_from_p01_0002_history(tmp_path):
     command.upgrade(cfg, "p01_0002")  # existing P01 history, pre-review-01
     factory = create_session_factory(database_url=url)
     with factory() as session:
-        seed_database(session, repo_root())
-        owner_org_id = session.execute(
-            text("SELECT id FROM organizations WHERE ref='FARM_A'")
-        ).scalar_one()
-        owner_user_id = session.execute(
-            text("SELECT id FROM app_users WHERE ref='U_FARM_A_OWNER'")
-        ).scalar_one()
+        session.execute(
+            text(
+                "INSERT INTO organizations (id, ref, org_type, display_name, demo_mode, "
+                "origin, created_at, updated_at) VALUES "
+                "('org-a', 'FARM_A', 'FARM', 'Legacy Farm A', 1, 'SYNTHETIC', "
+                "'2026-12-01 00:00:00', '2026-12-01 00:00:00')"
+            )
+        )
+        session.execute(
+            text(
+                "INSERT INTO seasons (id, ref, year, origin, created_at, updated_at) "
+                "VALUES ('season-1', 'SEASON_2027', 2027, 'SYNTHETIC', "
+                "'2026-12-01 00:00:00', '2026-12-01 00:00:00')"
+            )
+        )
+        session.execute(
+            text(
+                "INSERT INTO app_users (id, ref, display_name, password_hash, origin, "
+                "created_at, updated_at) VALUES ('user-1', 'U_LEGACY', 'Legacy Owner', "
+                "'x', 'SYNTHETIC', '2026-12-01 00:00:00', '2026-12-01 00:00:00')"
+            )
+        )
+        geometry = (
+            '{"type": "Polygon", "coordinates": [[[-106.7, 52.0], [-106.69, 52.0], '
+            "[-106.69, 52.005], [-106.7, 52.005], [-106.7, 52.0]]]}"
+        )
+        session.execute(
+            text(
+                "INSERT INTO fields (id, ref, owner_org_id, season_id, name, crop_code, "
+                "declared_area_ac, area_source, geometry_json, origin, created_at, updated_at) "
+                "VALUES ('field-1', 'LEGACY_F1', 'org-a', 'season-1', 'Legacy Field', "
+                "'WHEAT', 80.0, 'DECLARED', :geometry, 'SYNTHETIC', "
+                "'2026-12-01 00:00:00', '2026-12-01 00:00:00')"
+            ),
+            {"geometry": geometry},
+        )
+        session.execute(
+            text(
+                "INSERT INTO memberships (id, user_id, org_id, role, is_active, origin, "
+                "created_at, updated_at) VALUES ('member-1', 'user-1', 'org-a', "
+                "'FARM_OWNER', 1, 'SYNTHETIC', '2026-12-01 00:00:00', '2026-12-01 00:00:00')"
+            )
+        )
         session.add(
             ConsentGrant(
                 id="legacy-grant-0001",
-                owner_org_id=owner_org_id,
+                owner_org_id="org-a",
                 purpose="SERVICE",
-                data_scope_json=('{"field_refs": ["F1"], "categories": ["request_summary"]}'),
+                data_scope_json=(
+                    '{"field_refs": ["LEGACY_F1"], "categories": ["request_summary"]}'
+                ),
                 effective_at=datetime.now(UTC),
                 state_version=1,
                 idempotency_key="legacy-key",
-                created_by_user_id=owner_user_id,
+                created_by_user_id="user-1",
             )
         )
         session.commit()
 
-    command.upgrade(cfg, "head")  # the corrective migration runs here
+    command.upgrade(cfg, "head")  # p01_0003 then p02_0004 run here
 
     with factory() as session:
         grant = session.get(ConsentGrant, "legacy-grant-0001")
         assert grant is not None and grant.idempotency_key == "legacy-key"
+        # The p02_0004 backfill computed the legacy field's acreage from
+        # its stored geometry (declared 80, geometry ~94 ac → review):
+        row = session.execute(
+            text(
+                "SELECT declared_area_ac, computed_area_ac, area_comparison, state "
+                "FROM fields WHERE id = 'field-1'"
+            )
+        ).one()
+        assert float(row.declared_area_ac) == 80.0
+        assert 90.0 < float(row.computed_area_ac) < 100.0
+        assert row.area_comparison == "REVIEW_REQUIRED"
+        assert row.state == "ACTIVE"
 
 
 def test_seed_script_is_idempotent(seeded_db):

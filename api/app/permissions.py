@@ -8,6 +8,7 @@ client-sent role/org claims are never trusted (specs/CONTRACTS.md §2).
 PERMISSIONS = {
     # farm data of the active org
     "farm.read": "view own organization's farm records",
+    "farm.manage": "create and update the active farm's twin records (P02)",
     "farm.export": "export own organization's farm records",
     # governance of the active org
     "consent.manage": "create/revoke own organization's consent grants",
@@ -24,6 +25,7 @@ PERMISSIONS = {
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "FARM_OWNER": {
         "farm.read",
+        "farm.manage",
         "farm.export",
         "consent.manage",
         "consent.read",
@@ -35,6 +37,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     },
     "FARM_MANAGER": {
         "farm.read",
+        "farm.manage",
         "farm.export",
         "consent.manage",
         "consent.read",
