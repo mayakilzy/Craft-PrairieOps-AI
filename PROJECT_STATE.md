@@ -2,7 +2,8 @@
 
 **Package version:** 0.1.0 (implementation)
 **Active phase:** P02 — Farm digital twin (starting on branch `p02-farm-digital-twin` from the approved baseline)
-**Status:** P00 APPROVED (baseline 75b6247); **P01 APPROVED** (Ayman, owner, 2026-12-23 — final review of corrective commit `6c98d9e`, branch head `d0ef882`), merged into `main` (merge SHA recorded below)
+**Status:** P00 APPROVED (baseline 75b6247); **P01 APPROVED** (Ayman, owner, 2026-12-23 — final review of corrective commit `6c98d9e`, branch head `d0ef882`), merged into `main` at `7c3a7deee6e52f170406fdd8753820a036b0e0b2`
+**P01 verification on the merged baseline (`main`):** `python scripts/verify_phase.py P01` → exit 0, 7/7 steps, 159 tests passed, acceptance 35/35 PASS (rerun after merge; log in the documentation repository under `Craft-PrairieOps-AI/P01/approval/`)
 **Last approved phase:** P01 (approved by Ayman, owner, 2026-12-23 — see PROGRESS.json; approved with two corrective iterations, report docs/reports/P01_REVIEW-02_2026-12-23.md)
 **P01 verification (review-02, tested commit 6c98d9e):** `python scripts/verify_phase.py P01` → exit 0, 7/7 steps, **159 tests passed** (25 unit, 114 integration, 20 UI), acceptance 35/35 PASS
 **Next:** P02 implementation per master-plan/phases/P02 — no P03 or merge work before the owners review P02
