@@ -493,3 +493,250 @@ code {
     grid-template-columns: 2.6rem 1fr;
   }
 }
+
+/* ---------- P01: authentication & governance ---------- */
+
+.signin-link {
+  font-weight: 600;
+}
+
+/* login form */
+.login-form {
+  display: grid;
+  gap: 1rem;
+  max-width: 26rem;
+}
+
+.login-form label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+
+.login-form input {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 1rem;
+}
+
+.login-hint {
+  font-size: 0.9rem;
+}
+
+.form-error {
+  color: #9b1c1c;
+  background: #fdecec;
+  border: 1px solid #f5b5b5;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  margin: 0;
+}
+
+.form-notice {
+  color: #0d5c3f;
+  background: #e7f6ef;
+  border: 1px solid #a8dfc5;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  margin: 0;
+}
+
+/* user menu */
+.user-menu {
+  position: relative;
+}
+
+.user-chip {
+  display: grid;
+  gap: 0.1rem;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.35rem 0.7rem;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.user-chip .user-org {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.user-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.4rem);
+  z-index: 30;
+  min-width: 15rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 25px rgb(0 0 0 / 12%);
+  padding: 0.6rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.user-dropdown ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.dropdown-title {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dropdown-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 0.45rem 0.55rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.dropdown-item:hover {
+  background: var(--soft);
+}
+
+.dropdown-item.active-org {
+  font-weight: 600;
+}
+
+/* session banner */
+.session-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  background: #fff8e6;
+  border-bottom: 1px solid #e8d28a;
+  color: #6b4e0e;
+  padding: 0.5rem 1.2rem;
+  font-size: 0.9rem;
+}
+
+/* buttons */
+button.primary,
+.button.primary {
+  background: var(--brand);
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 0.55rem 1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.small,
+.button.small {
+  display: inline-block;
+  background: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.82rem;
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+}
+
+button.danger {
+  background: #fdecec;
+  border-color: #f5b5b5;
+  color: #9b1c1c;
+}
+
+/* inline forms (consent / team) */
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: flex-end;
+  padding: 0.75rem 0;
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+  margin: 0.75rem 0;
+}
+
+.inline-form label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.inline-form select,
+.inline-form input {
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 0.9rem;
+  min-width: 8rem;
+}
+
+/* grant status badges */
+.badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.status-active {
+  background: #e7f6ef;
+  color: #0d5c3f;
+  border: 1px solid #a8dfc5;
+}
+
+.status-expired {
+  background: #fff8e6;
+  color: #6b4e0e;
+  border: 1px solid #e8d28a;
+}
+
+.status-revoked {
+  background: #fdecec;
+  color: #9b1c1c;
+  border: 1px solid #f5b5b5;
+}
+
+.status-pending {
+  background: var(--soft);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+/* shared projection & denied cards */
+.shared-view {
+  margin-top: 0.75rem;
+  background: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.6rem 0.9rem;
+}
+
+.shared-view ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.denied-card {
+  border-left: 4px solid #e0a800;
+}

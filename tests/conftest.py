@@ -17,6 +17,16 @@ from api.app.config import Settings
 from api.app.main import create_app
 
 
+@pytest.fixture(autouse=True)
+def _clear_injected_clock():
+    """The demo clock is process-global: never leak an injected time into
+    the next test, whatever happened above."""
+    from api.app import clock
+
+    yield
+    clock.clear()
+
+
 def run_migrations(database_url: str) -> None:
     """Apply migrations to the given URL using the real alembic stack."""
     import os
@@ -64,6 +74,16 @@ def make_client(database_url: str, **settings_overrides) -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
+def login(client: TestClient, ref: str, password: str | None = None) -> dict:
+    """Sign in a seeded demo persona; return the CSRF header for mutations."""
+    payload = {"ref": ref, "password": password or f"demo-{ref}"}
+    res = client.post("/api/v1/auth/login", json=payload)
+    assert res.status_code == 200, f"login {ref} failed: {res.text[:300]}"
+    token = client.cookies.get("prairieops_csrf")
+    assert token, "login must set the CSRF cookie"
+    return {"X-CSRF-Token": token}
+
+
 @pytest.fixture
 def client(migrated_db) -> TestClient:
     """API client against a migrated, unseeded database."""
@@ -74,3 +94,15 @@ def client(migrated_db) -> TestClient:
 def seeded_client(seeded_db) -> TestClient:
     """API client against a migrated and seeded demo database."""
     return make_client(seeded_db)
+
+
+@pytest.fixture
+def operator_client(seeded_db) -> TestClient:
+    """Demo operator: a platform-admin session on the seeded demo database.
+
+    Review-01 Task 2: demo environment operations (reset, clock) require the
+    demo.manage permission; tests use this client for them.
+    """
+    client = make_client(seeded_db)
+    login(client, "U_PLATFORM")
+    return client

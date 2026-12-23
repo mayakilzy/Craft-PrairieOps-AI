@@ -1,3 +1,4 @@
+import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import type { FieldsResponse } from "../api/types";
 import { EmptyState } from "../components/EmptyState";
@@ -7,9 +8,12 @@ import { ProvenanceBadge } from "../components/ProvenanceBadge";
 
 /** Farm portal shell page: roadmap empty state + real seeded records. */
 export function FarmPortal() {
+  const { me } = useAuth();
   const { data, loading, error, reload } = useApi<FieldsResponse>(
     "/api/v1/farm/fields",
   );
+  const canExport = me?.permissions.includes("farm.export") ?? false;
+  const isFarmOrg = me?.org.type === "FARM";
 
   return (
     <div className="portal">
@@ -17,16 +21,25 @@ export function FarmPortal() {
         <h1>Farm portal</h1>
         <p>
           Farm-level intelligence for Saskatchewan grain, oilseed and pulse
-          operations. The portal is under construction; this phase provides the
-          shell, navigation and the first persisted demo records.
+          operations — scoped to your organization{" "}
+          (<strong>{me?.org.name}</strong>). The portal is under construction;
+          this phase provides the shell, navigation, scoped records and the
+          consent-based governance loop.
         </p>
       </header>
+
+      {!isFarmOrg && (
+        <p className="form-error" role="alert">
+          Farm data requires a farm organization membership — you are signed
+          in to a {me?.org.type.toLowerCase()} organization, so no farm
+          records are shown.
+        </p>
+      )}
 
       <EmptyState
         title="Farm intelligence features are not built yet"
         description="Nothing here pretends to work: every farm feature below arrives in a later phase of the roadmap, and this page will link to it as soon as it is real."
         upcoming={[
-          { phase: "P01", title: "Identity, governance & consent", description: "Sign-in, tenant scoping, roles and consent lifecycle." },
           { phase: "P02", title: "Farm digital twin", description: "Fields with validated geometry, seasons, resources and imports." },
           { phase: "P03", title: "Signals & prediction", description: "Explicit public/synthetic adapters, freshness and readiness rules." },
           { phase: "P04", title: "Harvest optimizer", description: "Feasible harvest schedules from real inputs and constraints." },
@@ -36,13 +49,21 @@ export function FarmPortal() {
       />
 
       <section className="card" aria-labelledby="seeded-heading">
-        <h2 id="seeded-heading">Seeded demo records</h2>
+        <h2 id="seeded-heading">Your fields (scoped, audited)</h2>
         <p className="muted">
-          Live read from the database (<code>GET /api/v1/farm/fields</code>). All
-          records are SYNTHETIC, seeded from{" "}
+          Live read from the database (<code>GET /api/v1/farm/fields</code>),
+          filtered server-side to your organization. All records are
+          SYNTHETIC, seeded from{" "}
           <code>master-plan/fixtures/seed_scenario.json</code>. Geometry is stored
           as GeoJSON; spatial validation arrives in P02.
         </p>
+        {canExport && (
+          <p>
+            <a className="button small" href="/api/v1/farm/export.csv">
+              Export fields (CSV)
+            </a>
+          </p>
+        )}
         {loading ? (
           <LoadingState label="Loading fields…" />
         ) : error ? (
@@ -77,7 +98,7 @@ export function FarmPortal() {
             </table>
           </div>
         ) : (
-          <p>No seeded fields found. Run the seed script and refresh.</p>
+          <p>No fields found for your organization.</p>
         )}
       </section>
     </div>

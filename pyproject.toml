@@ -6,6 +6,9 @@ target-version = "py312"
 [tool.ruff.lint]
 # Pragmatic set: correctness, bugs, imports, modernization, subprocess safety.
 select = ["E", "F", "W", "I", "UP", "B", "BLE", "C4", "EXE", "PLW"]
+# B008: FastAPI's standard dependency-injection pattern (Depends(...) as a
+# parameter default) is intentional and used across the routers.
+ignore = ["B008"]
 
 [tool.ruff.lint.per-file-ignores]
 # CLI entrypoints bootstrap sys.path before importing the app, and report any
@@ -13,5 +16,6 @@ select = ["E", "F", "W", "I", "UP", "B", "BLE", "C4", "EXE", "PLW"]
 "scripts/seed.py" = ["BLE001", "E402"]
 "scripts/reset_demo.py" = ["BLE001", "E402"]
 "scripts/screenshots_p00.py" = ["E402"]
+"scripts/screenshots_p01.py" = ["E402"]
 # conftest bootstraps sys.path so tests can import the api package.
 "tests/conftest.py" = ["E402"]

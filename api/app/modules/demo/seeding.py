@@ -17,8 +17,17 @@ from sqlalchemy.orm import Session
 
 from ...ids import demo_uuid
 from ...provenance import DEMO_SEED_ORIGIN
+from ...security import hash_password
 from ..farm.models import Field, Season
-from ..governance.models import AppUser, Membership, Organization
+from ..governance.models import (
+    AppUser,
+    AuditEvent,
+    AuthSession,
+    ConsentGrant,
+    DataRequest,
+    Membership,
+    Organization,
+)
 from ..system.models import SystemState
 
 FIXTURE_RELATIVE_PATH = Path("master-plan/fixtures/seed_scenario.json")
@@ -90,6 +99,9 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
     data = load_fixture(repo_root)
     origin = DEMO_SEED_ORIGIN.value
     source = str(FIXTURE_RELATIVE_PATH)
+    # Fail closed on any fixture reference that collides with a
+    # non-synthetic record — before a single row is mutated (review-02 Task 1).
+    _ensure_no_fixture_conflicts(session, data, origin)
 
     orgs_by_ref: dict[str, Organization] = {}
     for item in data["organizations"]:
@@ -111,14 +123,21 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
     for item in data["memberships"]:
         user = session.scalar(select(AppUser).where(AppUser.ref == item["user_id"]))
         if user is None:
+            org = orgs_by_ref[item["org"]]
+            role_label = ROLE_LABELS.get(item["role"], item["role"].replace("_", " ").title())
             user = AppUser(
                 id=demo_uuid("user", item["user_id"]),
                 ref=item["user_id"],
+                display_name=f"{org.display_name} — {role_label}",
+                # Demo-only credentials: pattern demo-<REF>, documented in
+                # README; is_active defaults to True on insert.
+                password_hash=hash_password(f"demo-{item['user_id']}"),
             )
             session.add(user)
-        org = orgs_by_ref[item["org"]]
-        role_label = ROLE_LABELS.get(item["role"], item["role"].replace("_", " ").title())
-        user.display_name = f"{org.display_name} — {role_label}"
+        # Review-01 Task 5: existing users are never "re-initialized" by
+        # ordinary seeding — a changed password hash, a disabled account or
+        # a renamed user survives seed re-runs. Reset (a separate, guarded
+        # operation) is the only path that restores fixture defaults.
         user.origin = origin
         user.source_ref = source
         users_by_ref[item["user_id"]] = user
@@ -129,13 +148,28 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
         membership = session.scalar(
             select(Membership).where(Membership.user_id == user.id, Membership.org_id == org.id)
         )
+        if membership is not None and membership.origin != origin:
+            # Same fail-closed rule for pair-matched records; the caller's
+            # transaction is never committed on this path.
+            raise SeedConflict(
+                "conflicting_fixture_reference",
+                f"Seed refused: the membership {user.ref}@{org.ref} already belongs "
+                "to a non-synthetic record; seeding must not relabel or overwrite it.",
+            )
         if membership is None:
-            membership = Membership(id=demo_uuid("membership", f"{user.ref}:{org.ref}"))
+            # Missing records are initialized with their fixture values
+            # (review-01 Task 5).
+            membership = Membership(
+                id=demo_uuid("membership", f"{user.ref}:{org.ref}"),
+                user_id=user.id,
+                org_id=org.id,
+                role=item["role"],
+                is_active=True,
+                origin=origin,
+            )
             session.add(membership)
-        membership.user_id = user.id
-        membership.org_id = org.id
-        membership.role = item["role"]
-        membership.origin = origin
+        # Existing memberships keep their role and active flag: re-seeding
+        # must not silently undo team-management changes.
 
     season_data = data["season"]
     season = session.scalar(select(Season).where(Season.ref == season_data["id"]))
@@ -206,8 +240,62 @@ class ResetRefused(Exception):
         self.message = message
 
 
+class SeedConflict(Exception):
+    """Raised when a fixture reference collides with a non-synthetic record.
+
+    Fail-closed (review-02 Task 1): seeding must never relabel, overwrite or
+    attach synthetic provenance to another origin's data. The caller's
+    transaction is never committed on refusal, so existing data is
+    unchanged.
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _ensure_no_fixture_conflicts(session: Session, data: dict, origin: str) -> None:
+    """Pre-flight: every record matched by a fixture reference must already
+    be synthetic (or absent). Any non-synthetic collision refuses the whole
+    seed run before a single row is mutated."""
+    org_refs = [item["id"] for item in data["organizations"]]
+    user_refs = [item["user_id"] for item in data["memberships"]]
+    field_refs = [item["id"] for item in data["fields"]]
+    season_ref = data["season"]["id"]
+
+    for model, refs, label in (
+        (Organization, org_refs, "organization"),
+        (AppUser, user_refs, "user"),
+        (Field, field_refs, "field"),
+    ):
+        row = session.scalar(
+            select(model.ref).where(model.ref.in_(refs), model.origin != origin).limit(1)
+        )
+        if row is not None:
+            raise SeedConflict(
+                "conflicting_fixture_reference",
+                f"Seed refused: fixture {label} reference '{row}' already belongs to a "
+                "non-synthetic record; seeding must not relabel or overwrite it.",
+            )
+    season_row = session.scalar(
+        select(Season.ref).where(Season.ref == season_ref, Season.origin != origin).limit(1)
+    )
+    if season_row is not None:
+        raise SeedConflict(
+            "conflicting_fixture_reference",
+            f"Seed refused: fixture season reference '{season_row}' already belongs to a "
+            "non-synthetic record; seeding must not relabel or overwrite it.",
+        )
+
+
 def ensure_reset_allowed(settings, session: Session) -> dict[str, Any]:
-    """Guard shared by the API endpoint and the CLI: demo mode + demo-seeded DB."""
+    """Guard shared by the API endpoint and the CLI: demo mode + demo-seeded DB.
+
+    Review-02 Task 1 adds the fail-closed mixed-origin rule: reset proceeds
+    only on a pure demo database. Relationship-scoped deletions can then
+    never touch non-synthetic data, because none exists.
+    """
     if not settings.demo_mode:
         raise ResetRefused(
             "demo_disabled",
@@ -221,15 +309,54 @@ def ensure_reset_allowed(settings, session: Session) -> dict[str, Any]:
             "Demo reset is refused: this database is not marked as a demo-seeded "
             "database; reset would not be confined to demo data.",
         )
+    synthetic = DEMO_SEED_ORIGIN.value
+    for model in (Organization, AppUser, Membership, Season, Field):
+        foreign = session.scalar(select(model.id).where(model.origin != synthetic).limit(1))
+        if foreign is not None:
+            raise ResetRefused(
+                "mixed_origin_database",
+                "Demo reset is refused: this database contains non-synthetic records; "
+                "reset would not be confined to demo data. Move them elsewhere first.",
+            )
     return marker
 
 
 def reset_demo_database(session: Session, repo_root: Path) -> dict[str, Any]:
-    """Delete all seeded demo rows and reseed. Caller must first run guards."""
-    # Children first (FK order); system seed marker is rewritten by seeding.
-    for model in (Field, Membership, Season, AppUser, Organization):
-        for row in session.scalars(select(model)):
+    """Delete only the SYNTHETIC demo rows and reseed; caller runs the guards.
+
+    Review-02 Task 1: `ensure_reset_allowed` refuses any mixed-origin
+    database up front (fail closed), so by the time this runs the database
+    is pure demo data — the relationship-scoped deletions below therefore
+    provably touch synthetic rows only. The scoping stays as defense in
+    depth. The system seed marker is rewritten by seeding.
+    """
+    synthetic = DEMO_SEED_ORIGIN.value
+    org_ids = list(session.scalars(select(Organization.id).where(Organization.origin == synthetic)))
+    user_ids = list(session.scalars(select(AppUser.id).where(AppUser.origin == synthetic)))
+
+    def _delete(model, *conditions) -> None:
+        for row in session.scalars(select(model).where(*conditions)):
             session.delete(row)
+
+    # Children first (FK order); governance tables scoped to demo rows.
+    _delete(DataRequest, DataRequest.org_id.in_(org_ids))
+    _delete(AuditEvent, AuditEvent.org_id.in_(org_ids))
+    _delete(
+        ConsentGrant,
+        (ConsentGrant.owner_org_id.in_(org_ids)) | (ConsentGrant.recipient_org_id.in_(org_ids)),
+    )
+    _delete(
+        AuthSession,
+        (AuthSession.active_org_id.in_(org_ids)) | (AuthSession.user_id.in_(user_ids)),
+    )
+    _delete(Field, Field.owner_org_id.in_(org_ids))
+    _delete(
+        Membership,
+        (Membership.org_id.in_(org_ids)) | (Membership.user_id.in_(user_ids)),
+    )
+    _delete(Season, Season.origin == synthetic)
+    _delete(AppUser, AppUser.id.in_(user_ids))
+    _delete(Organization, Organization.id.in_(org_ids))
     session.flush()
     counts = seed_database(session, repo_root)
     marker = read_seed_marker(session) or {}

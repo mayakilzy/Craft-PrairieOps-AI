@@ -66,3 +66,70 @@ export interface PersonasResponse {
   items: Persona[];
   meta: { origin: string; source: string; demo: boolean; notice: string };
 }
+
+// ---- P01: authentication & governance ------------------------------------
+
+export interface Me {
+  user: { ref: string; display_name: string };
+  org: { ref: string; name: string; type: string };
+  role: string;
+  permissions: string[];
+  memberships: {
+    org_ref: string;
+    org_name: string;
+    org_type: string;
+    role: string;
+    active: boolean;
+  }[];
+  session_expires_at: string;
+}
+
+export interface LoginResponse {
+  user: { ref: string; display_name: string };
+  org: { ref: string; name: string; type: string };
+  role: string;
+  expires_at: string;
+}
+
+export interface ConsentGrantItem {
+  id: string;
+  owner_org: { ref: string; name: string };
+  recipient_org: { ref: string; name: string } | null;
+  purpose: string;
+  /** Absent for inactive grants in the received listing — historical
+   * metadata only (review-02 Task 2). */
+  data_scope?: { field_refs: string[]; categories: string[] };
+  effective_at: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  state_version: number;
+  status: "ACTIVE" | "EXPIRED" | "REVOKED" | "PENDING";
+  items?: { field_ref: string; name: string; crop: string; declared_area_ac: number }[];
+  notice?: string;
+}
+
+export interface MemberItem {
+  membership_id: string;
+  user_ref: string;
+  display_name: string;
+  role: string;
+  is_active: boolean;
+}
+
+export interface AuditItem {
+  action: string;
+  occurred_at: string;
+  actor_user_ref: string | null;
+  target_type: string | null;
+  target_ref: string | null;
+  correlation_id: string;
+  details: Record<string, unknown>;
+}
+
+export interface DataRequestItem {
+  id: string;
+  kind: "EXPORT" | "DELETION";
+  state: string;
+  requested_at: string;
+  note: string | null;
+}

@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     # It must be false outside the isolated demo environment (P00-T06).
     demo_mode: bool = True
 
+    # Session lifetime for cookie authentication (P01). 8 hours default.
+    session_ttl_minutes: int = 480
+
+    # Secure cookie attribute. None = automatic: secure outside the local
+    # dev environment (env=dev stays plain HTTP for browser/e2e testing).
+    # Set PRAIRIEOPS_COOKIE_SECURE=true|false to force either behavior.
+    cookie_secure: bool | None = None
+
     database_url: str = "sqlite:///./data/prairieops.db"
 
     host: str = "127.0.0.1"
@@ -36,6 +44,12 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def cookies_secure(self) -> bool:
+        if self.cookie_secure is not None:
+            return self.cookie_secure
+        return self.env != "dev"
 
 
 @lru_cache
