@@ -17,5 +17,8 @@ ignore = ["B008"]
 "scripts/reset_demo.py" = ["BLE001", "E402"]
 "scripts/screenshots_p00.py" = ["E402"]
 "scripts/screenshots_p01.py" = ["E402"]
+"scripts/screenshots_p02.py" = ["E402"]
+"scripts/p02_smoke.py" = ["E402"]
 # conftest bootstraps sys.path so tests can import the api package.
 "tests/conftest.py" = ["E402"]
+"tests/ui/conftest.py" = ["E402"]
