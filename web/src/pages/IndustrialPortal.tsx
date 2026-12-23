@@ -71,7 +71,12 @@ function ReceivedGrantsPanel() {
       );
       setOpen({ ref: grantId, items: data.items ?? [] });
     } catch (e) {
+      // Protected content is cleared, and the list is revalidated so the
+      // displayed status updates (e.g. a grant that expired or was
+      // revoked since the page loaded) — no polling needed. The reason
+      // is shown after the revalidation so it is not cleared by it.
       setOpen({ ref: grantId, items: [] });
+      await reload();
       setError(
         e instanceof ApiError ? `${e.message} (code: ${e.code})` : "Request failed.",
       );
@@ -118,8 +123,9 @@ function ReceivedGrantsPanel() {
                     <td>{g.owner_org.name}</td>
                     <td>{g.purpose}</td>
                     <td>
-                      {g.data_scope.field_refs.join(", ")} ·{" "}
-                      {g.data_scope.categories.join(", ")}
+                      {g.data_scope
+                        ? `${g.data_scope.field_refs.join(", ")} · ${g.data_scope.categories.join(", ")}`
+                        : "—"}
                     </td>
                     <td>{g.expires_at ? g.expires_at.slice(0, 10) : "never"}</td>
                     <td>

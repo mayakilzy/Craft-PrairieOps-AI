@@ -96,7 +96,9 @@ export interface ConsentGrantItem {
   owner_org: { ref: string; name: string };
   recipient_org: { ref: string; name: string } | null;
   purpose: string;
-  data_scope: { field_refs: string[]; categories: string[] };
+  /** Absent for inactive grants in the received listing — historical
+   * metadata only (review-02 Task 2). */
+  data_scope?: { field_refs: string[]; categories: string[] };
   effective_at: string;
   expires_at: string | null;
   revoked_at: string | null;

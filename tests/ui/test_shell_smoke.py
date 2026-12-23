@@ -263,25 +263,38 @@ def test_consent_flow_across_personas(browser, server_url):
     finally:
         context.close()
 
-    # Revoke and confirm the provider's view is invalidated immediately.
-    api.post(
-        f"{server_url}/api/v1/governance/consent/{grant_id}/revoke",
-        json={"expected_version": 1},
-        timeout=5,
-    )
+    # Review-02 Task 4: revalidation mid-session. The provider loads the
+    # page while the grant is still ACTIVE; the farm then revokes it; the
+    # provider's next view interaction must clear the protected content,
+    # show the reason, and update the displayed badge in place — no page
+    # reload, no polling.
     page, context = page_at(browser, server_url, "/", 1280, 800)
     try:
         login_ui(page, server_url, "U_IND_A_DISPATCH")
         page.goto(server_url + "/industrial", wait_until="networkidle")
         page.wait_for_selector("#received-heading", timeout=10_000)
         page.wait_for_selector("tbody tr")
-        assert "REVOKED" in page.locator("tbody").inner_text()
-        # The displayed shared data is cleared on revalidation: a fresh
-        # click exposes nothing (review-01 Task 4).
+        # The page still shows the state it loaded with (ACTIVE, with scope):
+        assert "ACTIVE" in page.locator("tbody").inner_text()
+        assert "REVOKED" not in page.locator("tbody").inner_text()
+
+        # The farm revokes the grant while this session stays open.
+        api.post(
+            f"{server_url}/api/v1/governance/consent/{grant_id}/revoke",
+            json={"expected_version": 1},
+            timeout=5,
+        )
+
         page.get_by_role("button", name="View shared data").click()
-        page.wait_for_selector(".shared-view", timeout=10_000)
+        # The view is denied, protected content is cleared, the reason is
+        # shown, and the list is revalidated so the badge updates in place:
+        page.wait_for_selector(".form-error", timeout=10_000)
+        assert "revoked" in page.locator(".form-error").inner_text().lower()
         page.wait_for_selector(".shared-view .muted", timeout=10_000)
         assert "F1" not in page.locator(".shared-view").inner_text()
+        page.wait_for_selector("tbody tr:has-text('REVOKED')", timeout=10_000)
+        # The revoked row's scope cell now shows the withheld marker:
+        assert "request_summary" not in page.locator("tbody tr:has-text('REVOKED')").inner_text()
     finally:
         context.close()
 

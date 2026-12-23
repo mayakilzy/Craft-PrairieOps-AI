@@ -12,6 +12,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -114,8 +115,20 @@ class ConsentGrant(TimestampMixin, Base):
     revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     state_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     # Idempotency-Key from the creating request; retries return this grant.
-    idempotency_key: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
+    # Uniqueness is tenant-scoped (owner_org_id, idempotency_key) — created
+    # by migration p01_0003 and mirrored here so the ORM metadata matches
+    # the migrated schema exactly (review-02 Task 3).
+    idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_by_user_id: Mapped[str] = mapped_column(ForeignKey("app_users.id"))
+
+    __table_args__ = (
+        Index(
+            "ix_consent_grants_owner_key",
+            "owner_org_id",
+            "idempotency_key",
+            unique=True,
+        ),
+    )
 
     @property
     def is_active_now(self) -> bool:

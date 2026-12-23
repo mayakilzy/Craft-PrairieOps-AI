@@ -259,8 +259,9 @@ function ConsentSection() {
                   <td>{g.recipient_org ? g.recipient_org.name : "—"}</td>
                   <td>{g.purpose}</td>
                   <td>
-                    {g.data_scope.field_refs.join(", ")} ·{" "}
-                    {g.data_scope.categories.join(", ")}
+                    {g.data_scope
+                      ? `${g.data_scope.field_refs.join(", ")} · ${g.data_scope.categories.join(", ")}`
+                      : "—"}
                   </td>
                   <td>{g.expires_at ? g.expires_at.slice(0, 10) : "never"}</td>
                   <td>

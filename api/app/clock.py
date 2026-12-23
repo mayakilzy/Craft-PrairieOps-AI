@@ -40,11 +40,14 @@ def clear() -> None:
 
 
 def as_utc(value: dt.datetime) -> dt.datetime:
-    """Coerce a possibly naive DB datetime to aware UTC.
+    """Normalize a datetime to aware UTC.
 
     SQLite does not preserve timezone info in DateTime columns; the
     application only ever writes UTC, so naive values are treated as UTC.
+    Aware values in another offset are converted (review-02 Task 3), so
+    equivalent instants compare equal everywhere — storage, fingerprints
+    and expiry checks.
     """
     if value.tzinfo is None:
         return value.replace(tzinfo=dt.UTC)
-    return value
+    return value.astimezone(dt.UTC)

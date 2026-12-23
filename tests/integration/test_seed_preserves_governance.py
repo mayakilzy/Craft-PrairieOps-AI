@@ -1,9 +1,10 @@
-"""Review-01 Task 5: seeding preserves governance changes; reset restores.
+"""Seed vs reset governance behavior (review-01 Task 5, extended review-02 Task 1).
 
 The ordinary seed command (scripts/seed.py) must not silently undo team
-management or credential changes, while still initializing missing fixture
-records. Reset — a separate, guarded operation — is the only path back to
-fixture defaults.
+management or credential changes, must never relabel non-synthetic records
+matched by a fixture reference, and must refuse rather than partially run
+when fixture references conflict with other-origin data. Reset — a separate,
+guarded operation — is the only path back to fixture defaults.
 """
 
 import subprocess
@@ -12,8 +13,8 @@ import sys
 from conftest import REPO_ROOT, login, make_client
 
 
-def _run_seed(database_url: str) -> None:
-    result = subprocess.run(
+def _seed_result(database_url: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
         [sys.executable, str(REPO_ROOT / "scripts" / "seed.py")],
         check=False,
         capture_output=True,
@@ -21,6 +22,10 @@ def _run_seed(database_url: str) -> None:
         env={"PRAIRIEOPS_DATABASE_URL": database_url, "PATH": "/usr/bin:/bin"},
         cwd=REPO_ROOT,
     )
+
+
+def _run_seed(database_url: str) -> None:
+    result = _seed_result(database_url)
     assert result.returncode == 0, result.stderr
 
 
@@ -123,3 +128,86 @@ def test_reset_restores_fixture_defaults(seeded_db):
     operator_after = next(m for m in _members(fresh) if m["user_ref"] == "U_FARM_A_OPERATOR")
     assert operator_after["role"] == "FARM_OPERATOR"
     assert operator_after["is_active"] is True
+
+
+def _foreign_row_count(database_url: str) -> tuple[int, int]:
+    """(organizations with non-synthetic origin, total org count)."""
+    from api.app.db import create_session_factory
+    from api.app.modules.governance.models import Organization
+
+    factory = create_session_factory(database_url=database_url)
+    with factory() as session:
+        orgs = list(session.query(Organization))
+        foreign = [o for o in orgs if o.origin != "SYNTHETIC"]
+        return len(foreign), len(orgs)
+
+
+def test_seed_refuses_conflicting_fixture_reference(migrated_db):
+    """Review-02 Task 1: a fixture reference that collides with a
+    non-synthetic record refuses the whole seed run; the existing record is
+    neither relabeled nor overwritten, and no demo rows are added."""
+    from api.app.db import create_session_factory
+    from api.app.modules.demo.seeding import read_seed_marker
+    from api.app.modules.governance.models import AppUser, Organization
+
+    factory = create_session_factory(database_url=migrated_db)
+    with factory() as session:
+        session.add(
+            Organization(
+                id="real-org-farm-a",
+                ref="FARM_A",  # collides with a fixture organization ref
+                org_type="FARM",
+                display_name="A Real Farm A",
+                demo_mode=False,
+                origin="CONSENTED",
+            )
+        )
+        session.commit()
+
+    result = _seed_result(migrated_db)
+    assert result.returncode == 1
+    assert "conflicting_fixture_reference" in result.stderr
+    assert "FARM_A" in result.stderr
+
+    with factory() as session:
+        org = session.query(Organization).filter_by(ref="FARM_A").one()
+        assert org.origin == "CONSENTED"  # never relabeled
+        assert org.display_name == "A Real Farm A"  # never overwritten
+        assert read_seed_marker(session) is None  # nothing was seeded
+        # No synthetic users were attached to the foreign organization:
+        assert session.query(AppUser).filter(AppUser.origin == "SYNTHETIC").count() == 0
+
+
+def test_seed_refuses_conflicting_user_reference(migrated_db):
+    """The same fail-closed rule for user and membership references."""
+    from api.app.db import create_session_factory
+    from api.app.modules.governance.models import AppUser
+
+    factory = create_session_factory(database_url=migrated_db)
+    with factory() as session:
+        session.add(
+            AppUser(
+                id="real-user-owner",
+                ref="U_FARM_A_OWNER",  # collides with a fixture persona
+                display_name="The Real Owner",
+                origin="CONSENTED",
+            )
+        )
+        session.commit()
+
+    result = _seed_result(migrated_db)
+    assert result.returncode == 1
+    assert "conflicting_fixture_reference" in result.stderr
+
+    with factory() as session:
+        user = session.query(AppUser).filter_by(ref="U_FARM_A_OWNER").one()
+        assert user.origin == "CONSENTED"
+        assert user.display_name == "The Real Owner"
+        assert user.password_hash is None  # no demo credentials injected
+
+
+def test_pure_demo_seed_still_works(seeded_db):
+    """Guard against over-refusal: the pure demo database re-seeds cleanly."""
+    _run_seed(seeded_db)
+    foreign, total = _foreign_row_count(seeded_db)
+    assert foreign == 0 and total == 6

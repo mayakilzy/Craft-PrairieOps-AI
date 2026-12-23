@@ -108,7 +108,8 @@ def test_conflicting_payload_with_same_key_is_409(seeded_client):
 def test_concurrent_retries_preserve_consistency(seeded_client):
     """Two sessions of the SAME organization race the same key: the unique
     (owner_org_id, idempotency_key) index plus the IntegrityError fallback
-    leave exactly one grant and one audit event."""
+    leave exactly one grant and one audit event, and BOTH workers complete
+    successfully with the same grant id (review-02 Task 3)."""
     farm_a, headers = _client_as(seeded_client, "U_FARM_A_OWNER")
     farm_a2, headers2 = _client_as(seeded_client, "U_FARM_A_MANAGER")
 
@@ -128,11 +129,58 @@ def test_concurrent_retries_preserve_consistency(seeded_client):
     for t in threads:
         t.join(timeout=30)
 
-    # Both callers end up with the same grant (one create, one idempotent
-    # return) — or one conflict-free success; either way a single row exists.
+    # Both workers must have succeeded, with the same grant id.
+    for name, res in results.items():
+        assert res.status_code == 200, (name, res.text[:300])  # type: ignore[attr-defined]
     grant_ids = {results[name].json()["id"] for name in results}
     assert len(grant_ids) == 1, results
     grants = farm_a.get("/api/v1/governance/consent").json()["items"]
     assert len([g for g in grants if g["id"] in grant_ids]) == 1
     events = farm_a.get("/api/v1/governance/audit").json()["items"]
     assert len([e for e in events if e["action"] == "consent.created"]) == 1
+
+
+def test_identical_retry_after_expiry_returns_original(seeded_client, operator_client):
+    """Review-02 Task 3: a genuine identical retry still returns the original
+    grant after it expired — the idempotency lookup precedes validation, so
+    the now-historical expiry check does not reject the retry."""
+    farm_a, headers = _client_as(seeded_client, "U_FARM_A_OWNER")
+    first = _create(farm_a, headers, "late-retry", expires_at="2027-06-01T00:00:00+00:00")
+    assert first.status_code == 200
+
+    op = {"X-CSRF-Token": operator_client.cookies.get("prairieops_csrf")}
+    operator_client.post(
+        "/api/v1/demo/clock", json={"now": "2027-07-01T00:00:00+00:00"}, headers=op
+    )
+    try:
+        # Same caller re-signs-in under the advanced clock and retries.
+        farm_a, headers = _client_as(seeded_client, "U_FARM_A_OWNER")
+        retry = _create(farm_a, headers, "late-retry", expires_at="2027-06-01T00:00:00+00:00")
+        assert retry.status_code == 200, retry.text[:300]
+        assert retry.json()["id"] == first.json()["id"]
+        assert retry.json()["status"] == "EXPIRED"  # honest state, no duplicate
+        grants = farm_a.get("/api/v1/governance/consent").json()["items"]
+        assert len([g for g in grants if g["id"] == first.json()["id"]]) == 1
+        events = farm_a.get("/api/v1/governance/audit").json()["items"]
+        assert len([e for e in events if e["action"] == "consent.created"]) == 1
+    finally:
+        login(operator_client, "U_PLATFORM")
+        operator_client.delete(
+            "/api/v1/demo/clock",
+            headers={"X-CSRF-Token": operator_client.cookies.get("prairieops_csrf")},
+        )
+
+
+def test_equivalent_timezone_offset_is_idempotent(seeded_client):
+    """Review-02 Task 3: expiry timestamps are normalized to UTC before
+    persistence and fingerprinting — the same instant in a different
+    offset is an identical retry, not a conflict."""
+    farm_a, headers = _client_as(seeded_client, "U_FARM_A_OWNER")
+    first = _create(farm_a, headers, "tz-key", expires_at="2027-06-01T00:00:00+00:00")
+    assert first.status_code == 200
+    # Same instant expressed as +02:00:
+    retry = _create(farm_a, headers, "tz-key", expires_at="2027-06-01T02:00:00+02:00")
+    assert retry.status_code == 200, retry.text[:300]
+    assert retry.json()["id"] == first.json()["id"]
+    # Stored expiry is normalized to UTC regardless of the request offset:
+    assert first.json()["expires_at"] == "2027-06-01T00:00:00+00:00"

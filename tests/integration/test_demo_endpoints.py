@@ -52,6 +52,47 @@ def test_personas_expose_only_synthetic_records(seeded_client, seeded_db):
     assert len(refs) == 12
 
 
+def test_personas_hide_non_synthetic_memberships(seeded_client, seeded_db):
+    """Review-02 Task 1: a synthetic persona's membership in a non-synthetic
+    organization never appears — no org details leak through the helper."""
+    from api.app.db import create_session_factory
+    from api.app.modules.governance.models import AppUser, Membership, Organization
+
+    factory = create_session_factory(database_url=seeded_db)
+    with factory() as session:
+        real_org = Organization(
+            id="real-org-9001",
+            ref="REAL_COOP",
+            org_type="REGIONAL",
+            display_name="A Real Cooperative",
+            demo_mode=False,
+            origin="CONSENTED",
+        )
+        synthetic_owner = session.query(AppUser).filter_by(ref="U_FARM_A_OWNER").one()
+        session.add(real_org)
+        session.flush()
+        session.add(
+            Membership(
+                id="real-membership-9001",
+                user_id=synthetic_owner.id,
+                org_id=real_org.id,
+                role="REGIONAL_ADMIN",
+                is_active=True,
+                origin="CONSENTED",
+            )
+        )
+        session.commit()
+
+    body = seeded_client.get("/api/v1/demo/personas").json()
+    text = seeded_client.get("/api/v1/demo/personas").text
+    owner = next(p for p in body["items"] if p["ref"] == "U_FARM_A_OWNER")
+    # The persona appears with its synthetic membership only…
+    assert [m["org_ref"] for m in owner["memberships"]] == ["FARM_A"]
+    # …and the non-synthetic organization is never mentioned anywhere.
+    assert "REAL_COOP" not in text
+    assert "A Real Cooperative" not in text
+
+
 def test_personas_disabled_outside_demo_mode(seeded_db):
     """P01-T06: the demo auth helper route is disabled in non-demo mode."""
     client = make_client(seeded_db, demo_mode=False)
@@ -148,9 +189,11 @@ def test_reset_refused_when_database_not_demo_seeded(migrated_db):
     assert "not_demo_database" in result.stderr
 
 
-def test_reset_preserves_non_synthetic_data(seeded_client, operator_client, seeded_db):
-    """Review-01 Task 2: an accidentally mixed database loses no non-synthetic
-    rows to a demo reset."""
+def test_reset_refused_on_mixed_origin_database(seeded_client, operator_client, seeded_db):
+    """Review-02 Task 1 (supersedes the review-01 behavior): reset on an
+    accidentally mixed database is now REFUSED up front — fail closed —
+    instead of attempting a selective deletion. Nothing is deleted and the
+    non-synthetic rows stay exactly as they were."""
     from api.app.db import create_session_factory
     from api.app.modules.governance.models import AppUser, Membership, Organization
 
@@ -185,15 +228,35 @@ def test_reset_preserves_non_synthetic_data(seeded_client, operator_client, seed
         session.commit()
 
     res = operator_client.post("/api/v1/demo/reset", headers=_op_headers(operator_client))
-    assert res.status_code == 200
+    assert res.status_code == 403
+    assert res.json()["error"]["code"] == "mixed_origin_database"
 
+    # Refusal left everything untouched — demo and non-demo data alike.
     with factory() as session:
         assert session.get(Organization, "real-org-0001") is not None
         assert session.get(AppUser, "real-user-0002") is not None
         assert session.get(Membership, "real-membership-0001") is not None
-        # And the demo rows are freshly reseeded:
         demo_org = session.query(Organization).filter_by(ref="FARM_A").one()
         assert demo_org.origin == "SYNTHETIC"
+        assert _count_fields(seeded_db) == 3
+
+    # The CLI shares the guard (equivalent safeguard):
+    import subprocess
+    import sys
+
+    from conftest import REPO_ROOT
+
+    result = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "scripts" / "reset_demo.py")],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={"PRAIRIEOPS_DATABASE_URL": seeded_db, "PATH": "/usr/bin:/bin"},
+        cwd=REPO_ROOT,
+    )
+    assert result.returncode == 1
+    assert "mixed_origin_database" in result.stderr
+    assert _count_fields(seeded_db) == 3
 
 
 def _count_fields(database_url: str) -> int:

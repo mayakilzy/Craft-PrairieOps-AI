@@ -208,6 +208,106 @@ class TestConsentedDataView:
         res = provider.get("/api/v1/governance/consent/none/data")
         assert res.status_code == 404
 
+    def test_denial_audit_parity_unknown_vs_unauthorized(self, farm_a, farm_a_headers):
+        """Review-02 Task 2: a caller with audit.read cannot distinguish an
+        unknown grant from an existing grant they are not party to — the
+        responses are identical AND their own audit log stays unchanged in
+        both cases. The probe event lands in the OWNER's audit (useful,
+        redacted security signal), never in the caller's."""
+        grant_id = self._grant_and_provider(farm_a, farm_a_headers)
+        other = make_client(farm_a.app.state.settings.database_url)
+        login(other, "U_IND_B_ADMIN")  # INDUSTRIAL_ADMIN carries audit.read
+
+        def audit_events():
+            return other.get("/api/v1/governance/audit").json()["items"]
+
+        before = audit_events()
+        unknown = other.get("/api/v1/governance/consent/none/data")
+        after_unknown = audit_events()
+        denied = other.get(f"/api/v1/governance/consent/{grant_id}/data")
+        after_denied = audit_events()
+
+        # Identical, non-disclosing responses in both cases (correlation
+        # ids are per-request by design and excluded from the comparison):
+        assert unknown.status_code == denied.status_code == 404
+        assert unknown.json()["error"]["code"] == denied.json()["error"]["code"]
+        assert unknown.json()["error"]["message"] == denied.json()["error"]["message"]
+        # The caller's own audit trail is unchanged by either attempt:
+        assert before == after_unknown == after_denied
+
+        # The owner, however, sees the probe — attributed, redacted:
+        owner_events = farm_a.get("/api/v1/governance/audit").json()["items"]
+        probe = [e for e in owner_events if e["action"] == "consent.access.denied"]
+        assert len(probe) == 1
+        assert probe[0]["actor_user_ref"] == "U_IND_B_ADMIN"
+        assert probe[0]["details"].get("caller_org") == "IND_B"
+        # No farm data or scope details in the probe event:
+        assert "field_refs" not in probe[0]["details"]
+
+
+class TestReceivedListingRedaction:
+    """Review-02 Task 2: inactive grants in the received listing keep only
+    minimal historical metadata — no protected field refs or scope details."""
+
+    def _received(self, provider):
+        return provider.get("/api/v1/governance/consent/received").json()["items"]
+
+    def test_revoked_grant_scope_is_withheld(self, farm_a, farm_a_headers):
+        grant_id = self._create_and_get_id(farm_a, farm_a_headers)
+        provider = _provider_client(farm_a)
+        items = self._received(provider)
+        active = next(i for i in items if i["id"] == grant_id)
+        assert active["status"] == "ACTIVE"
+        assert active["data_scope"]["field_refs"] == ["F1"]
+
+        res = farm_a.post(
+            f"/api/v1/governance/consent/{grant_id}/revoke",
+            json={"expected_version": 1},
+            headers=farm_a_headers,
+        )
+        assert res.status_code == 200
+
+        items = self._received(provider)
+        revoked = next(i for i in items if i["id"] == grant_id)
+        assert revoked["status"] == "REVOKED"
+        assert "data_scope" not in revoked
+        # Minimal historical metadata is retained:
+        assert revoked["purpose"] == "SERVICE"
+        assert revoked["owner_org"]["ref"] == "FARM_A"
+        assert revoked["revoked_at"] is not None
+
+    def test_expired_grant_scope_is_withheld(self, farm_a, farm_a_headers, operator_client):
+        grant_id = self._create_and_get_id(
+            farm_a, farm_a_headers, expires_at="2027-06-01T00:00:00+00:00"
+        )
+        provider = _provider_client(farm_a)
+        assert next(i for i in self._received(provider) if i["id"] == grant_id)["data_scope"][
+            "field_refs"
+        ] == ["F1"]
+
+        op = {"X-CSRF-Token": operator_client.cookies.get("prairieops_csrf")}
+        operator_client.post(
+            "/api/v1/demo/clock", json={"now": "2027-07-01T00:00:00+00:00"}, headers=op
+        )
+        try:
+            provider = _provider_client(farm_a)  # fresh session under new time
+            expired = next(i for i in self._received(provider) if i["id"] == grant_id)
+            assert expired["status"] == "EXPIRED"
+            assert "data_scope" not in expired
+            assert expired["purpose"] == "SERVICE"
+        finally:
+            login(operator_client, "U_PLATFORM")
+            operator_client.delete(
+                "/api/v1/demo/clock",
+                headers={"X-CSRF-Token": operator_client.cookies.get("prairieops_csrf")},
+            )
+
+    @staticmethod
+    def _create_and_get_id(farm_a, farm_a_headers, **overrides):
+        res = _create(farm_a, farm_a_headers, **overrides)
+        assert res.status_code == 200, res.text[:300]
+        return res.json()["id"]
+
 
 class TestExpiryAndRevoke:
     def test_expired_grant_denies_immediately(self, farm_a, farm_a_headers, operator_client):

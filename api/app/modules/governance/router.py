@@ -147,6 +147,11 @@ def list_received_grants(
         for grant, owner in rows:
             payload = _grant_payload(grant, owner, session.get(Organization, ctx.org.id))
             payload.pop("items", None)
+            if payload["status"] != "ACTIVE":
+                # Review-02 Task 2: inactive grants keep only minimal
+                # historical metadata — protected field references and
+                # scope details are no longer exposed to the recipient.
+                payload.pop("data_scope", None)
             items.append(payload)
     return {
         "items": items,
@@ -192,7 +197,7 @@ def _grant_fingerprint(grant: ConsentGrant) -> str:
 
 
 def _body_fingerprint(body: ConsentBody, recipient_org_id: str | None) -> str:
-    expires = body.expires_at
+    expires = clock.as_utc(body.expires_at) if body.expires_at else None
     return _scope_fingerprint(
         purpose=body.purpose,
         recipient_org_id=recipient_org_id,
@@ -238,35 +243,13 @@ def create_grant(
 ) -> dict:
     factory = request.app.state.session_factory
 
-    if body.purpose not in tuple(p.value for p in ConsentPurpose):
-        raise ApiError(422, "validation", "Unknown consent purpose.")
-    if body.purpose == ConsentPurpose.SERVICE and not body.recipient_org_ref:
-        raise ApiError(
-            422, "validation", "A service grant requires an explicit recipient organization."
-        )
-    if body.purpose != ConsentPurpose.SERVICE and body.recipient_org_ref:
-        raise ApiError(
-            422,
-            "validation",
-            "Regional-aggregation and training grants are purpose-scoped and take no recipient.",
-        )
-    bad_categories = [c for c in body.categories if c not in ALLOWED_SCOPE_CATEGORIES]
-    if bad_categories:
-        raise ApiError(422, "validation", f"Unsupported scope categories: {bad_categories}.")
-    now = clock.utcnow()
-    if body.expires_at is not None:
-        if body.expires_at.tzinfo is None:
-            raise ApiError(422, "validation", "expires_at must include a timezone (UTC).")
-        if body.expires_at <= now:
-            raise ApiError(422, "validation", "expires_at must be in the future.")
-        if body.expires_at > now + dt.timedelta(days=GRANT_TTL_MAX_DAYS):
-            raise ApiError(
-                422, "validation", f"Grants longer than {GRANT_TTL_MAX_DAYS} days are not accepted."
-            )
-
     with factory() as session:
-        # Idempotent retries are scoped to (owner org, key): another
-        # tenant's grant with the same key is invisible here (review Task 1).
+        # Idempotent retries are resolved BEFORE any validation (review-02
+        # Task 3): a genuine retry of a key scoped to (owner org, key)
+        # returns the original grant — even after it expired or was
+        # revoked — instead of failing the now-historical expiry check, and
+        # a key reuse with a different payload conflicts (409). Another
+        # tenant's grant with the same key is invisible here.
         if idempotency_key:
             existing = session.scalar(
                 select(ConsentGrant).where(
@@ -276,6 +259,39 @@ def create_grant(
             )
             if existing is not None:
                 return _idempotent_retry_response(session, existing, body)
+
+        if body.purpose not in tuple(p.value for p in ConsentPurpose):
+            raise ApiError(422, "validation", "Unknown consent purpose.")
+        if body.purpose == ConsentPurpose.SERVICE and not body.recipient_org_ref:
+            raise ApiError(
+                422, "validation", "A service grant requires an explicit recipient organization."
+            )
+        if body.purpose != ConsentPurpose.SERVICE and body.recipient_org_ref:
+            raise ApiError(
+                422,
+                "validation",
+                "Regional-aggregation and training grants are purpose-scoped "
+                "and take no recipient.",
+            )
+        bad_categories = [c for c in body.categories if c not in ALLOWED_SCOPE_CATEGORIES]
+        if bad_categories:
+            raise ApiError(422, "validation", f"Unsupported scope categories: {bad_categories}.")
+        now = clock.utcnow()
+        expires_utc = None
+        if body.expires_at is not None:
+            if body.expires_at.tzinfo is None:
+                raise ApiError(422, "validation", "expires_at must include a timezone (UTC).")
+            # Normalized once, before persistence and fingerprinting, so
+            # equivalent offsets compare equal and storage is always UTC.
+            expires_utc = clock.as_utc(body.expires_at)
+            if expires_utc <= now:
+                raise ApiError(422, "validation", "expires_at must be in the future.")
+            if expires_utc > now + dt.timedelta(days=GRANT_TTL_MAX_DAYS):
+                raise ApiError(
+                    422,
+                    "validation",
+                    f"Grants longer than {GRANT_TTL_MAX_DAYS} days are not accepted.",
+                )
 
         recipient = None
         if body.purpose == ConsentPurpose.SERVICE:
@@ -309,7 +325,7 @@ def create_grant(
                 {"field_refs": body.field_refs, "categories": body.categories}
             ),
             effective_at=now,
-            expires_at=body.expires_at,
+            expires_at=expires_utc,
             state_version=1,
             idempotency_key=idempotency_key,
             created_by_user_id=ctx.user.id,
@@ -469,14 +485,20 @@ def consented_data(
             and "consented.read" in ctx.permissions
         )
         if not (is_owner or is_recipient):
+            # The security event is attributed to the OWNER organization, not
+            # the caller (review-02 Task 2): the owner gets a useful,
+            # redacted probe record ("someone outside tried grant X"),
+            # while the caller's own audit log stays identical to the
+            # unknown-grant case — a caller with audit.read cannot
+            # distinguish "does not exist" from "not yours" through it.
             record_event(
                 session,
                 action="consent.access.denied",
-                org_id=ctx.org.id,
+                org_id=grant.owner_org_id,
                 actor_user_id=ctx.user.id,
                 target_type="consent_grant",
                 target_ref=grant_id,
-                details={"reason": "not_authorized_party"},
+                details={"reason": "not_authorized_party", "caller_org": ctx.org.ref},
             )
             session.commit()
             # Non-disclosing: no hint that the grant exists at all.

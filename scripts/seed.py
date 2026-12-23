@@ -16,6 +16,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from api.app.config import Settings
 from api.app.db import create_engine_for, create_session_factory
 from api.app.modules.demo.seeding import (
+    SeedConflict,
     read_seed_marker,
     seed_database,
 )
@@ -39,6 +40,10 @@ def main() -> int:
             counts = seed_database(session, repo_root())
             session.commit()
             marker = read_seed_marker(session)
+    except SeedConflict as exc:
+        # Fail-closed refusal (review-02 Task 1): existing data untouched.
+        print(f"seed refused ({exc.code}): {exc.message}", file=sys.stderr)
+        return 1
     except Exception as exc:
         print(f"seed failed: {exc}", file=sys.stderr)
         print(

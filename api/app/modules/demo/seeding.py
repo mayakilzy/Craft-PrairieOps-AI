@@ -99,6 +99,9 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
     data = load_fixture(repo_root)
     origin = DEMO_SEED_ORIGIN.value
     source = str(FIXTURE_RELATIVE_PATH)
+    # Fail closed on any fixture reference that collides with a
+    # non-synthetic record — before a single row is mutated (review-02 Task 1).
+    _ensure_no_fixture_conflicts(session, data, origin)
 
     orgs_by_ref: dict[str, Organization] = {}
     for item in data["organizations"]:
@@ -145,6 +148,14 @@ def seed_database(session: Session, repo_root: Path) -> dict[str, int]:
         membership = session.scalar(
             select(Membership).where(Membership.user_id == user.id, Membership.org_id == org.id)
         )
+        if membership is not None and membership.origin != origin:
+            # Same fail-closed rule for pair-matched records; the caller's
+            # transaction is never committed on this path.
+            raise SeedConflict(
+                "conflicting_fixture_reference",
+                f"Seed refused: the membership {user.ref}@{org.ref} already belongs "
+                "to a non-synthetic record; seeding must not relabel or overwrite it.",
+            )
         if membership is None:
             # Missing records are initialized with their fixture values
             # (review-01 Task 5).
@@ -229,8 +240,62 @@ class ResetRefused(Exception):
         self.message = message
 
 
+class SeedConflict(Exception):
+    """Raised when a fixture reference collides with a non-synthetic record.
+
+    Fail-closed (review-02 Task 1): seeding must never relabel, overwrite or
+    attach synthetic provenance to another origin's data. The caller's
+    transaction is never committed on refusal, so existing data is
+    unchanged.
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _ensure_no_fixture_conflicts(session: Session, data: dict, origin: str) -> None:
+    """Pre-flight: every record matched by a fixture reference must already
+    be synthetic (or absent). Any non-synthetic collision refuses the whole
+    seed run before a single row is mutated."""
+    org_refs = [item["id"] for item in data["organizations"]]
+    user_refs = [item["user_id"] for item in data["memberships"]]
+    field_refs = [item["id"] for item in data["fields"]]
+    season_ref = data["season"]["id"]
+
+    for model, refs, label in (
+        (Organization, org_refs, "organization"),
+        (AppUser, user_refs, "user"),
+        (Field, field_refs, "field"),
+    ):
+        row = session.scalar(
+            select(model.ref).where(model.ref.in_(refs), model.origin != origin).limit(1)
+        )
+        if row is not None:
+            raise SeedConflict(
+                "conflicting_fixture_reference",
+                f"Seed refused: fixture {label} reference '{row}' already belongs to a "
+                "non-synthetic record; seeding must not relabel or overwrite it.",
+            )
+    season_row = session.scalar(
+        select(Season.ref).where(Season.ref == season_ref, Season.origin != origin).limit(1)
+    )
+    if season_row is not None:
+        raise SeedConflict(
+            "conflicting_fixture_reference",
+            f"Seed refused: fixture season reference '{season_row}' already belongs to a "
+            "non-synthetic record; seeding must not relabel or overwrite it.",
+        )
+
+
 def ensure_reset_allowed(settings, session: Session) -> dict[str, Any]:
-    """Guard shared by the API endpoint and the CLI: demo mode + demo-seeded DB."""
+    """Guard shared by the API endpoint and the CLI: demo mode + demo-seeded DB.
+
+    Review-02 Task 1 adds the fail-closed mixed-origin rule: reset proceeds
+    only on a pure demo database. Relationship-scoped deletions can then
+    never touch non-synthetic data, because none exists.
+    """
     if not settings.demo_mode:
         raise ResetRefused(
             "demo_disabled",
@@ -244,17 +309,26 @@ def ensure_reset_allowed(settings, session: Session) -> dict[str, Any]:
             "Demo reset is refused: this database is not marked as a demo-seeded "
             "database; reset would not be confined to demo data.",
         )
+    synthetic = DEMO_SEED_ORIGIN.value
+    for model in (Organization, AppUser, Membership, Season, Field):
+        foreign = session.scalar(select(model.id).where(model.origin != synthetic).limit(1))
+        if foreign is not None:
+            raise ResetRefused(
+                "mixed_origin_database",
+                "Demo reset is refused: this database contains non-synthetic records; "
+                "reset would not be confined to demo data. Move them elsewhere first.",
+            )
     return marker
 
 
 def reset_demo_database(session: Session, repo_root: Path) -> dict[str, Any]:
     """Delete only the SYNTHETIC demo rows and reseed; caller runs the guards.
 
-    Review-01 Task 2: an accidentally mixed database must not lose
-    non-synthetic data to a demo reset. Every deletion below is scoped to
-    synthetic organizations/users (or rows whose only link is to them);
-    records of any other origin are left untouched. The system seed
-    marker is rewritten by seeding.
+    Review-02 Task 1: `ensure_reset_allowed` refuses any mixed-origin
+    database up front (fail closed), so by the time this runs the database
+    is pure demo data — the relationship-scoped deletions below therefore
+    provably touch synthetic rows only. The scoping stays as defense in
+    depth. The system seed marker is rewritten by seeding.
     """
     synthetic = DEMO_SEED_ORIGIN.value
     org_ids = list(session.scalars(select(Organization.id).where(Organization.origin == synthetic)))
