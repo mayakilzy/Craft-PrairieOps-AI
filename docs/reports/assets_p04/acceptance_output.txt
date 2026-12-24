@@ -1,0 +1,112 @@
+
+===== P04 — isolated acceptance database: migrate + seed (PUBLIC signals mode) =====
+INFO  [alembic.runtime.migration] Running upgrade p03_0007 -> p04_0001, P04: plan snapshots and plan results.
+  "seeded": {
+    "organizations": 6,
+    "users": 12,
+    "memberships": 12,
+    "seasons": 1,
+    "fields": 3,
+    "signals": 4
+  },
+  "seeded_at": "2026-12-24T05:30:18.337447+00:00"
+}
+{"ts": "2026-12-24T05:30:20+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "1633b4e6804d", "method": "GET", "path": "/api/v1/health", "status": 200, "duration_ms": 2.5}
+
+===== login (farm A owner) =====
+{"ts": "2026-12-24T05:30:20+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "9306bbe75197", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 64.5}
+PASS: login-farm-a-owner -> {"user":{"ref":"U_FARM_A_OWNER","display_name":"Prairie Demo Farm A — Farm Owner"},"org":{"ref":"FARM_A","name":"Prairie Demo Farm A","type":"FARM"},"role":"FAR
+
+===== T01 — reference fixture BASELINE: 160 ac fulfilled, 0 unmet, ≤40 ac/slot =====
+{"ts": "2026-12-24T05:30:20+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "fc89261e512c", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 47.9}
+PASS: t01-status-ok -> {"id":"plan-fb4ebe86-6ef9-433c-9a8c-64e9a5580d2e","snapshot_id":"snap-ef689764-2c07-4aaa-abba-e4d333653d80","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t01-fulfilled-160 -> {"id":"plan-fb4ebe86-6ef9-433c-9a8c-64e9a5580d2e","snapshot_id":"snap-ef689764-2c07-4aaa-abba-e4d333653d80","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t01-unmet-0 -> {"id":"plan-fb4ebe86-6ef9-433c-9a8c-64e9a5580d2e","snapshot_id":"snap-ef689764-2c07-4aaa-abba-e4d333653d80","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t01-f1-80 -> {"id":"plan-fb4ebe86-6ef9-433c-9a8c-64e9a5580d2e","snapshot_id":"snap-ef689764-2c07-4aaa-abba-e4d333653d80","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t02-f2-80 -> {"id":"plan-fb4ebe86-6ef9-433c-9a8c-64e9a5580d2e","snapshot_id":"snap-ef689764-2c07-4aaa-abba-e4d333653d80","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t01-verified -> {"id":"plan-fb4ebe86-6ef9-433c-9a8c-64e9a5580d2e","snapshot_id":"snap-ef689764-2c07-4aaa-abba-e4d333653d80","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t01-no-optimality-claim -> {"id":"plan-fb4ebe86-6ef9-433c-9a8c-64e9a5580d2e","snapshot_id":"snap-ef689764-2c07-4aaa-abba-e4d333653d80","version":1,"plan_type":"IMPROVED","status":"OK","cr
+
+===== T02 — fixture OUTAGE slots 1–2: 80 ac fulfilled, 80 unmet, no work in outage =====
+{"ts": "2026-12-24T05:30:20+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "a9965465b331", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 4.7}
+PASS: t02-status-partial -> {"id":"plan-d3158439-1928-47c9-8f4a-5c16ac1985b4","snapshot_id":"snap-1ce2c4ef-c5d9-49cb-9189-fe6e7686872d","version":1,"plan_type":"IMPROVED","status":"PARTIAL
+PASS: t02-fulfilled-80 -> {"id":"plan-d3158439-1928-47c9-8f4a-5c16ac1985b4","snapshot_id":"snap-1ce2c4ef-c5d9-49cb-9189-fe6e7686872d","version":1,"plan_type":"IMPROVED","status":"PARTIAL
+PASS: t02-unmet-80 -> {"id":"plan-d3158439-1928-47c9-8f4a-5c16ac1985b4","snapshot_id":"snap-1ce2c4ef-c5d9-49cb-9189-fe6e7686872d","version":1,"plan_type":"IMPROVED","status":"PARTIAL
+PASS: t02-f1-40 -> {"id":"plan-d3158439-1928-47c9-8f4a-5c16ac1985b4","snapshot_id":"snap-1ce2c4ef-c5d9-49cb-9189-fe6e7686872d","version":1,"plan_type":"IMPROVED","status":"PARTIAL
+PASS: t02-f2-40 -> {"id":"plan-d3158439-1928-47c9-8f4a-5c16ac1985b4","snapshot_id":"snap-1ce2c4ef-c5d9-49cb-9189-fe6e7686872d","version":1,"plan_type":"IMPROVED","status":"PARTIAL
+PASS: t02-no-work-during-outage -> clean
+
+===== T03 — fixture CONTRACTOR machine+operator slots 1–2: full 160 restored =====
+{"ts": "2026-12-24T05:30:20+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "c578b02cd985", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 4.9}
+PASS: t03-status-ok -> {"id":"plan-4fac592d-4573-4210-aef1-f1f336bf05a8","snapshot_id":"snap-07d5cc15-8da5-4218-a8fe-1933a6098dab","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t03-fulfilled-160 -> {"id":"plan-4fac592d-4573-4210-aef1-f1f336bf05a8","snapshot_id":"snap-07d5cc15-8da5-4218-a8fe-1933a6098dab","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t03-unmet-0 -> {"id":"plan-4fac592d-4573-4210-aef1-f1f336bf05a8","snapshot_id":"snap-07d5cc15-8da5-4218-a8fe-1933a6098dab","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t03-verified-no-duplicates -> {"id":"plan-4fac592d-4573-4210-aef1-f1f336bf05a8","snapshot_id":"snap-07d5cc15-8da5-4218-a8fe-1933a6098dab","version":1,"plan_type":"IMPROVED","status":"OK","cr
+
+===== T04 — invalid inputs rejected structurally; honest unmet otherwise =====
+{"ts": "2026-12-24T05:30:20+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "6d0adcb2fa5e", "method": "POST", "path": "/api/v1/plans/generate", "status": 422, "duration_ms": 2.6}
+PASS: t04-negative-rate-rejected -> {"error":{"code":"invalid_input","message":"task F1 eligible_slots must be a list of slot indices","correlation_id":"6d0adcb2fa5e","details":{"field":"task F1 e
+{"ts": "2026-12-24T05:30:20+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "2a4eebbe4871", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 4.1}
+PASS: t04-unready-field-honest-unmet -> {"id":"plan-c2714468-abdc-4202-9dd8-40d6dcc1ed96","snapshot_id":"snap-1542cbc8-9151-4fe7-8bfe-036690c95737","version":1,"plan_type":"IMPROVED","status":"NO_FEAS
+PASS: t04-unready-no-work -> {"id":"plan-c2714468-abdc-4202-9dd8-40d6dcc1ed96","snapshot_id":"snap-1542cbc8-9151-4fe7-8bfe-036690c95737","version":1,"plan_type":"IMPROVED","status":"NO_FEAS
+{"ts": "2026-12-24T05:30:20+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "66e8f075ed85", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 4.4}
+PASS: t04-no-matching-operator-unmet -> {"id":"plan-6db67430-f2ef-4eb4-96f4-ec26a0e398db","snapshot_id":"snap-6269dcb4-dead-450e-a176-7ca79cb9861a","version":1,"plan_type":"IMPROVED","status":"NO_FEAS
+{"ts": "2026-12-24T05:30:20+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "3097cb17c959", "method": "POST", "path": "/api/v1/plans/generate", "status": 422, "duration_ms": 2.6}
+PASS: t04-invalid-window-rejected -> {"error":{"code":"invalid_input","message":"task F1 eligible_slots slot index 5 outside the horizon (0..1)","correlation_id":"3097cb17c959","details":{"field":"
+
+===== T05/T06 — engine-level checks (real modules): overruns, corruption, timeout, determinism, randomized =====
+PASS: T05 storage-capped feasible plan (50 ac of 80 capacity)
+PASS: T05 storage-capped plan independently verified
+PASS: T05 constructed storage overrun rejected by verifier
+PASS: T05 travel/setup reduces per-slot capacity (80 ac at 20 ac/slot)
+PASS: T06 duplicate machine booking rejected
+PASS: T06 negative area rejected
+PASS: T06 slot outside horizon rejected
+PASS: T06 double machine per field-slot rejected
+PASS: T06 valid schedule accepted by verifier
+PASS: T06 honest solver status with tiny budget
+PASS: T06 no optimality claim ever made
+PASS: T06 deterministic on repeated identical input
+PASS: T06 25 randomized small instances hold all hard constraints
+PASS: T05/T06 engine-level checks completed (see lines above)
+
+===== T07 — record work, disruption replan: snapshot immutable, performed work excluded =====
+{"ts": "2026-12-24T05:30:21+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "961e402b2f24", "method": "POST", "path": "/api/v1/signals/public/ingest", "status": 200, "duration_ms": 11.2}
+PASS: t07-public-ingest -> {"source":"ECCC manual download (Open Government Licence – Canada)","inserted":1,"invalidated_windows":0,"items":[{"id":"5fc1fe40-8284-4eda-98e9-cc88cd682270","
+{"ts": "2026-12-24T05:30:21+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "a1b0f97a8adf", "method": "POST", "path": "/api/v1/signals/readiness", "status": 200, "duration_ms": 9.4}
+PASS: t07-readiness-F1 -> {"field_ref":"F1","status":"READY","observed_at":"2026-12-24T05:30:21.736753+00:00","moisture_pct":null,"windows_marked_stale":0,"confirmed_by":"U_FARM_A_OWNER"
+{"ts": "2026-12-24T05:30:21+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "dd037fb74462", "method": "POST", "path": "/api/v1/signals/windows/evaluate", "status": 200, "duration_ms": 12.6}
+PASS: t07-evaluate-F1 -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+{"ts": "2026-12-24T05:30:21+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "3b7c61d45c31", "method": "POST", "path": "/api/v1/signals/readiness", "status": 200, "duration_ms": 4.7}
+PASS: t07-readiness-F2 -> {"field_ref":"F2","status":"READY","observed_at":"2026-12-24T05:30:21.801030+00:00","moisture_pct":null,"windows_marked_stale":0,"confirmed_by":"U_FARM_A_OWNER"
+{"ts": "2026-12-24T05:30:21+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "460fef9a2e5a", "method": "POST", "path": "/api/v1/signals/windows/evaluate", "status": 200, "duration_ms": 5.3}
+PASS: t07-evaluate-F2 -> {"field_ref":"F2","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+{"ts": "2026-12-24T05:30:21+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "6268951ddcb9", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 10.3}
+{"ts": "2026-12-24T05:30:21+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "ef2a96956020", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 12.0}
+{"ts": "2026-12-24T05:30:21+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "361ac336d934", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.5}
+{"ts": "2026-12-24T05:30:21+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "29bc294b2c7c", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.1}
+{"ts": "2026-12-24T05:30:21+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "9a128b5dc8f1", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.1}
+PASS: t07-confirm-windows-F1 -> 4
+{"ts": "2026-12-24T05:30:21+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "da60e7653070", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 3.9}
+{"ts": "2026-12-24T05:30:22+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "11c4705bbe2f", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.0}
+{"ts": "2026-12-24T05:30:22+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "c5db10448c07", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.1}
+{"ts": "2026-12-24T05:30:22+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "765bb513e606", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.0}
+{"ts": "2026-12-24T05:30:22+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "f929edc9d69d", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.0}
+PASS: t07-confirm-windows-F2 -> 4
+{"ts": "2026-12-24T05:30:22+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "b26effe118a3", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 15.3}
+PASS: t07-farm-plan-160 -> {"id":"plan-a43e7a82-b523-4c42-8591-71b9e5671972","snapshot_id":"snap-939902b0-156b-4732-8bc9-a70c2f20ebd8","version":1,"plan_type":"IMPROVED","status":"OK","cr
+{"ts": "2026-12-24T05:30:22+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "db4e7a47be5b", "method": "GET", "path": "/api/v1/plans/snapshots/snap-939902b0-156b-4732-8bc9-a70c2f20ebd8", "status": 200, "duration_ms": 4.0}
+{"ts": "2026-12-24T05:30:22+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "0ca6250b1e3c", "method": "GET", "path": "/api/v1/farm/tasks", "status": 200, "duration_ms": 4.5}
+{"ts": "2026-12-24T05:30:22+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "11221644f789", "method": "PATCH", "path": "/api/v1/farm/tasks/F1", "status": 200, "duration_ms": 8.4}
+PASS: t07-progress-recorded -> {"id":"905aa60f-c1df-5bf2-9faa-06ba19596f9b","ref":"F1","field_ref":"F1","operation":"HARVEST","required_area_ac":80.0,"remaining_area_ac":40.0,"area_unit":"ac"
+{"ts": "2026-12-24T05:30:22+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "df7e4a0a6e2b", "method": "GET", "path": "/api/v1/plans/plan-a43e7a82-b523-4c42-8591-71b9e5671972", "status": 200, "duration_ms": 38.0}
+PASS: t07-plan-marked-outdated -> {"id":"plan-a43e7a82-b523-4c42-8591-71b9e5671972","snapshot_id":"snap-939902b0-156b-4732-8bc9-a70c2f20ebd8","version":1,"plan_type":"IMPROVED","status":"OK","cr
+{"ts": "2026-12-24T05:30:22+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "0ec9163f75b7", "method": "POST", "path": "/api/v1/plans/plan-a43e7a82-b523-4c42-8591-71b9e5671972/replan", "status": 200, "duration_ms": 5.8}
+PASS: t07-replan-generated -> {"id":"plan-30872f60-9297-4cda-9881-9a8716ff0c7f","snapshot_id":"snap-8f6ad238-3ee6-488f-8dd3-9f7a261fbe59","version":1,"plan_type":"REPLAN","status":"PARTIAL",
+PASS: t07-replan-diff-present -> {"id":"plan-30872f60-9297-4cda-9881-9a8716ff0c7f","snapshot_id":"snap-8f6ad238-3ee6-488f-8dd3-9f7a261fbe59","version":1,"plan_type":"REPLAN","status":"PARTIAL",
+PASS: t07-performed-not-rescheduled -> {"id":"plan-30872f60-9297-4cda-9881-9a8716ff0c7f","snapshot_id":"snap-8f6ad238-3ee6-488f-8dd3-9f7a261fbe59","version":1,"plan_type":"REPLAN","status":"PARTIAL",
+{"ts": "2026-12-24T05:30:22+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "295ac6df9270", "method": "GET", "path": "/api/v1/plans/snapshots/snap-939902b0-156b-4732-8bc9-a70c2f20ebd8", "status": 200, "duration_ms": 2.7}
+PASS: t07-original-snapshot-unchanged
+
+===== ===== Result ===== =====
+P04 ACCEPTANCE: ALL CHECKS PASSED

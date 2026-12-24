@@ -37,6 +37,21 @@ no fast-forward, no force-push):
 - Approval evidence published to repo-info under
   `Craft-PrairieOps-AI/P03/approval/`.
 
+## P04 — harvest constraint planner (2026-12-24, READY_FOR_REVIEW)
+
+Implemented on branch `p04-harvest-optimizer` from the approved P03
+baseline (7fe0cb7): immutable PlanSnapshots (explicit case records +
+live farm-data capture honoring the P03 effective-eligibility contract,
+fail-closed unknown constraints, elapsed time never scheduled);
+deterministic greedy baseline; bounded first-improvement local search
+(lexicographic weighted acreage → supplied soft cost → stable
+tie-break; optimality never claimed; demonstrated improvement over
+greedy); INDEPENDENT hard-constraint verifier (corrupted output
+rejected, unknowns block execution readiness); replan forking with
+typed changes (performed work never rescheduled) + diffs + data-driven
+outdated detection; /plans API + Harvest plan portal tab; acceptance
+T01–T07 green (51 checks). Report: docs/reports/P04_2026-12-24.md.
+
 ## P03 review-02 final corrections (2026-12-24)
 
 All four review tasks fixed on the same branch, no history rewrite, no
