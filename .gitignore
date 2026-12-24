@@ -26,6 +26,10 @@ upload/
 # local secure credentials store (never commit)
 .secure/
 
+# local session handoff prompt (never commit — contains repo layout and
+# credential locations, not secrets)
+HANDOFF_PROMPT.md
+
 # user deliverables (not application source)
 download/
 

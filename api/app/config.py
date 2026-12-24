@@ -35,6 +35,12 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./data/prairieops.db"
 
+    # P03 weather source mode: SYNTHETIC (default, offline demo), PUBLIC
+    # (documented connector; manual ingest with provenance until verified
+    # live access exists) or UNAVAILABLE. No silent fallback between modes.
+    signals_mode: str = "SYNTHETIC"
+    public_adapter_enabled: bool = False
+
     host: str = "127.0.0.1"
     port: int = 8000
 
