@@ -138,7 +138,6 @@ class TestP03EligibilityContract:
         factory = create_session_factory(database_url=seeded_db)
         with factory() as session:
             field = session.scalar(sa_select(FarmField).where(FarmField.ref == "F1"))
-            soon = dt.datetime.now(dt.UTC)
             legacy = WorkWindowAssessment(
                 id="legacy-window-plan",
                 org_id=field.owner_org_id,

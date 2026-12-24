@@ -214,7 +214,7 @@
           "docs/reports/assets_p04/planner_mobile.png"
         ],
         "tests_passed": 484,
-        "acceptance_checks": "P01 35/35 + P02 72/72 + P03 37/37 + P04 51/51 PASS (P04 verify: 10/10 steps)"
+        "acceptance_checks": "P01 35/35 + P02 72/72 + P03 37/37 + P04 51/51 PASS (P04 verify at 106e5b3: 9/10 — lint-only findings fixed in the follow-up commit, ruff clean)"
       },
       "branch": "p04-harvest-optimizer",
       "started": "2026-12-24"

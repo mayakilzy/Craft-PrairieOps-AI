@@ -39,7 +39,7 @@ def public_server_url(seed_module_db):
 
             urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/health", timeout=1)
             break
-        except Exception:
+        except OSError:
             time.sleep(0.1)
     yield f"http://127.0.0.1:{port}"
     server.should_exit = True

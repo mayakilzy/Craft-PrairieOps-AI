@@ -2,10 +2,13 @@
 schedule view + mobile) against a live PUBLIC-mode server with confirmed
 windows — the honest operational flow."""
 
+import socket
 import sys
 import tempfile
 import threading
 import time
+
+import uvicorn
 
 sys.path.insert(0, ".")
 sys.path.insert(0, "tests/ui")
@@ -29,10 +32,6 @@ factory = create_session_factory(database_url=db)
 with factory() as session:
     seed_database(session, repo_root())
     session.commit()
-
-import socket
-
-import uvicorn
 
 app = create_app(Settings(database_url=db, signals_mode="PUBLIC"))
 with socket.socket() as s:
