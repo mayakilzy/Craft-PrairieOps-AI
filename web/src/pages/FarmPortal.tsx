@@ -18,11 +18,12 @@ import { LoadingState } from "../components/LoadingState";
 import { ProvenanceBadge } from "../components/ProvenanceBadge";
 import { FieldMap } from "../components/farm/FieldMap";
 import { ImportWizard } from "../components/farm/ImportWizard";
+import { EconomicsPanel } from "../components/farm/EconomicsPanel";
 import { PlannerPanel } from "../components/farm/PlannerPanel";
 import { SignalsPanel } from "../components/farm/SignalsPanel";
 import { ResourceCenter } from "../components/farm/ResourceTables";
 
-type Tab = "twin" | "resources" | "signals" | "planner" | "import";
+type Tab = "twin" | "resources" | "signals" | "planner" | "economics" | "import";
 
 /** Farm digital twin portal (P02): map, fields with validated geometry,
  * acreage/asset summary, resource center, work tasks and CSV/GeoJSON import.
@@ -95,6 +96,7 @@ export function FarmPortal() {
               ["resources", "Resources & work"],
               ["signals", "Weather / crop"],
               ["planner", "Harvest plan"],
+              ["economics", "Economics & decisions"],
               ["import", "Import / export"],
             ] as [Tab, string][]
           ).map(([id, label]) => (
@@ -155,6 +157,7 @@ export function FarmPortal() {
       )}
 
       {tab === "planner" && <PlannerPanel canManage={canManage} />}
+      {tab === "economics" && <EconomicsPanel canManage={canManage} />}
 
       {tab === "import" && (
         <>

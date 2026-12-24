@@ -244,10 +244,21 @@
     {
       "id": "P05",
       "name": "Economics and simulation",
-      "state": "IN_PROGRESS",
+      "state": "READY_FOR_REVIEW",
       "approval": null,
-      "revision": null,
-      "evidence": null
+      "revision": "P05 branch head (see verify log for the exact tested SHA)",
+      "evidence": {
+        "report": "docs/reports/P05_2026-12-24.md",
+        "verify_output": "docs/reports/assets_p05/verify_output.txt",
+        "acceptance_output": "docs/reports/assets_p05/acceptance_output.txt",
+        "screenshots": [
+          "docs/reports/assets_p05/economics_comparator_desktop.png",
+          "docs/reports/assets_p05/economics_ledger_desktop.png",
+          "docs/reports/assets_p05/economics_mobile.png"
+        ],
+        "tests_passed": 586,
+        "acceptance_checks": "40/40 PASS (T01-T06)"
+      }
     },
     {
       "id": "P06",

@@ -1,0 +1,127 @@
+
+===== P05 — isolated acceptance database: migrate + seed (PUBLIC signals mode) =====
+INFO  [alembic.runtime.migration] Running upgrade p04_0001 -> p05_0002, P05: economics and decision memory tables.
+  "seeded": {
+    "organizations": 6,
+    "users": 12,
+    "memberships": 12,
+    "seasons": 1,
+    "fields": 3,
+    "signals": 4
+  },
+  "seeded_at": "2026-12-24T08:10:31.834566+00:00"
+}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "a474ee4d2a46", "method": "GET", "path": "/api/v1/health", "status": 200, "duration_ms": 2.9}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "383f959ee910", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 63.2}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "2a374b663bae", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 37.8}
+
+===== P05-T01 — economics fixture p=0.4: CAD 6400 vs 5100, modeled advantage 1300 =====
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "2e023b48758d", "method": "POST", "path": "/api/v1/economics/compare", "status": 200, "duration_ms": 49.5}
+PASS: t01-baseline-6400 -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.4"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+PASS: t01-alternative-5100 -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.4"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+PASS: t01-modeled-advantage-1300 -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.4"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+PASS: t01-modeled-not-observed -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.4"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+PASS: t01-break-even-present -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.4"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+
+===== P05-T02 — p=0.1 and p=0, break-even 0.2916667 within tolerance =====
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4282fd7f2bc6", "method": "POST", "path": "/api/v1/economics/compare", "status": 200, "duration_ms": 2.8}
+PASS: t02-p01-baseline-1600 -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.1"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+PASS: t02-p01-alternative-3900 -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.1"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+PASS: t02-p01-advantage-2300 -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.1"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "d87f955834ff", "method": "POST", "path": "/api/v1/economics/compare", "status": 200, "duration_ms": 3.0}
+PASS: t02-p0-baseline-0 -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.0"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+PASS: t02-p0-alternative-3500 -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.0"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+PASS: t02-p0-advantage-3500 -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.0"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+
+===== P05-T03 — invalid costs/probabilities/distributions; zero exposure difference =====
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "b27161d6b4d2", "method": "POST", "path": "/api/v1/economics/compare", "status": 422, "duration_ms": 2.6}
+PASS: t03-negative-cost-rejected -> {"error":{"code":"invalid_input","message":"baseline.incremental_service_cad must be nonnegative","correlation_id":"b27161d6b4d2","details":{}}}
+PASS: t03-negative-cost-specific -> {"error":{"code":"invalid_input","message":"baseline.incremental_service_cad must be nonnegative","correlation_id":"b27161d6b4d2","details":{}}}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "ef568866449a", "method": "POST", "path": "/api/v1/economics/compare", "status": 422, "duration_ms": 3.0}
+PASS: t03-invalid-probability-rejected -> {"error":{"code":"validation","message":"Request validation failed.","correlation_id":"ef568866449a","details":[{"field":"body.event_probability","message":"Inp
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "139cb1c05c00", "method": "POST", "path": "/api/v1/economics/compare", "status": 422, "duration_ms": 2.6}
+PASS: t03-distribution-not-summing-to-1-rejected -> {"error":{"code":"invalid_input","message":"scenario probabilities must sum to 1 (they are mutually exclusive — no silent normalization)","correlation_id":"139c
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "0c1296e397f5", "method": "POST", "path": "/api/v1/economics/compare", "status": 200, "duration_ms": 2.9}
+PASS: t03-zero-exposure-difference-no-break-even -> {"currency":"CAD","probability":{"kind":"single_event","event_probability":"0.4"},"baseline":{"exposed_ac":"400","incremental_service_cad":"0.00","expected_loss
+
+===== P05-T04 — scenario branches: baseline immutable, no live record changed =====
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "6c8425bef7ce", "method": "POST", "path": "/api/v1/signals/public/ingest", "status": 200, "duration_ms": 14.0}
+PASS: t04-ingest-ok -> {"source":"ECCC manual download (Open Government Licence – Canada)","inserted":1,"invalidated_windows":0,"items":[{"id":"f15ba0f4-8054-452c-9f72-fd578e533f2c","
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "64ce698dc363", "method": "POST", "path": "/api/v1/signals/readiness", "status": 200, "duration_ms": 12.1}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "46fa03d746c7", "method": "POST", "path": "/api/v1/signals/windows/evaluate", "status": 200, "duration_ms": 12.8}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "480bce1fc15c", "method": "POST", "path": "/api/v1/signals/readiness", "status": 200, "duration_ms": 5.1}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "fe9b11888254", "method": "POST", "path": "/api/v1/signals/windows/evaluate", "status": 200, "duration_ms": 5.8}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "074afdf46f79", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 7.3}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "5df74d5db22b", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 6.0}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "b26ad5267c51", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 13.7}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "1f80af4b4d28", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 5.1}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "55aa9425cc7a", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.7}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "8df97640ac9f", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 4.3}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "341846239733", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.7}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "f42a7d52a39c", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 4.4}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "cb70a4a374e3", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 7.3}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "a8914db4e2ea", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 4.0}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "8fb3801c88ed", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 3.9}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "1682bdd03ef6", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.6}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "bd594d1b8afc", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 4.7}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "1037d798ce26", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.3}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "a74220f2a181", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 4.6}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4e4b06c4acb3", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.6}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "d15e7c7142f6", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 4.7}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "e90df723ed43", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.2}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "ff79fe0bfa67", "method": "POST", "path": "/api/v1/farm/storage", "status": 200, "duration_ms": 7.0}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "0b155c2e4a64", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 19.6}
+PASS: t04-plan-execution-ready -> {"id":"plan-58fc31b2-bf21-4284-8f9f-98a206b46bf1","snapshot_id":"snap-d384eba6-8ef1-41a4-8a80-cede6231d67f","version":1,"plan_type":"IMPROVED","status":"OK","cr
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "022217a68b14", "method": "GET", "path": "/api/v1/plans/snapshots/snap-d384eba6-8ef1-41a4-8a80-cede6231d67f", "status": 200, "duration_ms": 4.5}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "15c3230d1f34", "method": "GET", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 9.1}
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "6edc114d2992", "method": "POST", "path": "/api/v1/economics/scenarios", "status": 200, "duration_ms": 9.9}
+PASS: t04-branch-modeled -> {"id":"scen-19508ad1-dfab-4aca-b24f-2be01558f17f","name":"C1 outage what-if","base_snapshot_id":"snap-d384eba6-8ef1-41a4-8a80-cede6231d67f","base_plan_id":"plan
+PASS: t04-branch-note -> {"id":"scen-19508ad1-dfab-4aca-b24f-2be01558f17f","name":"C1 outage what-if","base_snapshot_id":"snap-d384eba6-8ef1-41a4-8a80-cede6231d67f","base_plan_id":"plan
+PASS: t04-modeled-branch-schedules-less -> 80.0 < 160.0
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "cbd324387fbd", "method": "GET", "path": "/api/v1/plans/snapshots/snap-d384eba6-8ef1-41a4-8a80-cede6231d67f", "status": 200, "duration_ms": 3.2}
+PASS: t04-baseline-snapshot-byte-identical
+{"ts": "2026-12-24T08:10:33+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "d7e84f26d1bc", "method": "GET", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 5.1}
+PASS: t04-no-live-record-changed
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "36a0ff51b5af", "method": "POST", "path": "/api/v1/economics/scenarios/scen-19508ad1-dfab-4aca-b24f-2be01558f17f/discard", "status": 200, "duration_ms": 6.7}
+PASS: t04-discard-status -> {"id":"scen-19508ad1-dfab-4aca-b24f-2be01558f17f","name":"C1 outage what-if","base_snapshot_id":"snap-d384eba6-8ef1-41a4-8a80-cede6231d67f","base_plan_id":"plan
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "327dd6967211", "method": "GET", "path": "/api/v1/plans/snapshots/snap-d384eba6-8ef1-41a4-8a80-cede6231d67f", "status": 200, "duration_ms": 3.2}
+PASS: t04-baseline-still-immutable-after-discard
+
+===== P05-T05 — approval matrix: exact authorized candidate only =====
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "7c4db4edfd98", "method": "POST", "path": "/api/v1/plans/plan-58fc31b2-bf21-4284-8f9f-98a206b46bf1/approve", "status": 200, "duration_ms": 16.8}
+PASS: t05-exact-approval-active -> {"id":"dec-b5736307-bd84-41fc-82ff-12cacea280b5","plan_id":"plan-58fc31b2-bf21-4284-8f9f-98a206b46bf1","plan_version":1,"snapshot_id":"snap-d384eba6-8ef1-41a4-8
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "43ae2445b3f2", "method": "POST", "path": "/api/v1/plans/plan-58fc31b2-bf21-4284-8f9f-98a206b46bf1/approve", "status": 409, "duration_ms": 3.5}
+PASS: t05-stale-version-rejected -> {"error":{"code":"version_conflict","message":"The plan moved on since this approval was drafted — review the current version.","correlation_id":"43ae2445b3f2",
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4fe3492fc446", "method": "POST", "path": "/api/v1/plans/plan-58fc31b2-bf21-4284-8f9f-98a206b46bf1/approve", "status": 403, "duration_ms": 2.7}
+PASS: t05-unauthorized-role-rejected -> {"error":{"code":"forbidden","message":"Your role does not permit this action.","correlation_id":"4fe3492fc446","details":{"permission":"farm.manage"}}}
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "7baafc0bcb1b", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 9.0}
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "db03c478e144", "method": "POST", "path": "/api/v1/plans/plan-27545e74-2ee6-436e-9cb0-03790a531f60/approve", "status": 409, "duration_ms": 7.3}
+PASS: t05-unknown-constraints-block -> {"error":{"code":"unknown_hard_constraints","message":"Unknown hard constraints block execution-ready approval.","correlation_id":"db03c478e144","details":{"blo
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "7d59f3fdfaaa", "method": "GET", "path": "/api/v1/farm/availability", "status": 200, "duration_ms": 5.2}
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "5cb1f355d95a", "method": "DELETE", "path": "/api/v1/farm/availability/b0e080f8-6671-5eaf-b4b2-5cb415257985", "status": 200, "duration_ms": 5.3}
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "45d4a1f51789", "method": "POST", "path": "/api/v1/farm/availability", "status": 200, "duration_ms": 6.7}
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "ec622c20d484", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 8.1}
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "5950ad810632", "method": "POST", "path": "/api/v1/plans/plan-f618f05e-88e0-402b-bb95-9a9c8d50a1af/approve", "status": 422, "duration_ms": 7.8}
+PASS: t05-partial-without-acknowledgment-rejected -> {"error":{"code":"partial_needs_acknowledgment","message":"This candidate leaves work unmet — approve partially with the explicit unmet acknowledgment.","correl
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "fbf8bf4f3f73", "method": "POST", "path": "/api/v1/plans/plan-f618f05e-88e0-402b-bb95-9a9c8d50a1af/approve", "status": 200, "duration_ms": 8.7}
+PASS: t05-partial-with-acknowledgment-approved -> {"id":"dec-e341715a-865d-4c3e-a250-5d39fae639b1","plan_id":"plan-f618f05e-88e0-402b-bb95-9a9c8d50a1af","plan_version":1,"snapshot_id":"snap-34ba4451-2410-4a88-a
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "70bd9061df73", "method": "POST", "path": "/api/v1/decisions/dec-b5736307-bd84-41fc-82ff-12cacea280b5/withdraw", "status": 200, "duration_ms": 5.7}
+PASS: t05-withdraw-with-reason -> {"id":"dec-b5736307-bd84-41fc-82ff-12cacea280b5","plan_id":"plan-58fc31b2-bf21-4284-8f9f-98a206b46bf1","plan_version":1,"snapshot_id":"snap-d384eba6-8ef1-41a4-8
+
+===== P05-T06 — actual 40 ac with provenance, planned vs observed, replan without double counting =====
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "707fb62d1a66", "method": "POST", "path": "/api/v1/outcomes", "status": 200, "duration_ms": 9.3}
+PASS: t06-outcome-recorded-with-provenance -> {"id":"obs-aa0e0d0c-6910-4cee-8d3f-192d07b68f8b","plan_id":"plan-f618f05e-88e0-402b-bb95-9a9c8d50a1af","decision_id":null,"task_ref":"F1","completed_area_ac":40
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "49f4f4e3c1f9", "method": "GET", "path": "/api/v1/outcomes", "status": 200, "duration_ms": 4.7}
+PASS: t06-ledger-observed-40 -> {"items":[{"id":"obs-aa0e0d0c-6910-4cee-8d3f-192d07b68f8b","plan_id":"plan-f618f05e-88e0-402b-bb95-9a9c8d50a1af","decision_id":null,"task_ref":"F1","completed_a
+PASS: t06-ledger-modeled-beside -> {"items":[{"id":"obs-aa0e0d0c-6910-4cee-8d3f-192d07b68f8b","plan_id":"plan-f618f05e-88e0-402b-bb95-9a9c8d50a1af","decision_id":null,"task_ref":"F1","completed_a
+PASS: t06-ledger-never-causal -> {"items":[{"id":"obs-aa0e0d0c-6910-4cee-8d3f-192d07b68f8b","plan_id":"plan-f618f05e-88e0-402b-bb95-9a9c8d50a1af","decision_id":null,"task_ref":"F1","completed_a
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "3c2bcff95773", "method": "POST", "path": "/api/v1/outcomes", "status": 422, "duration_ms": 4.3}
+PASS: t06-double-counting-rejected -> {"error":{"code":"aggregate_limit_exceeded","message":"Observations for F1 would exceed the task's required area (80.0 ac) — double counting is rejected.","corr
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "e33991888708", "method": "POST", "path": "/api/v1/plans/plan-f618f05e-88e0-402b-bb95-9a9c8d50a1af/replan", "status": 200, "duration_ms": 9.4}
+PASS: t06-replan-is-candidate -> {"id":"plan-b8b2c85a-1b42-4269-b05d-29f47dfe91b3","snapshot_id":"snap-11581706-e6cf-4f36-a79f-4254bc1c7953","version":1,"plan_type":"REPLAN","status":"PARTIAL",
+PASS: t06-recorded-work-not-rescheduled -> F1 40.0 (remaining 40, recorded work excluded)
+{"ts": "2026-12-24T08:10:34+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "d7f680420d11", "method": "GET", "path": "/api/v1/decisions", "status": 200, "duration_ms": 4.1}
+PASS: t06-no-auto-approval
+
+===== P05 summary =====
+P05 ACCEPTANCE: ALL CHECKS PASSED

@@ -3,6 +3,8 @@
 from fastapi import APIRouter
 
 from .demo.router import router as demo_router
+from .economics.router import decision_router as economics_decision_router
+from .economics.router import router as economics_router
 from .farm.exchange import router as farm_exchange_router
 from .farm.resources import router as farm_resources_router
 from .farm.router import router as farm_router
@@ -24,3 +26,5 @@ api_router.include_router(farm_tasks_router)
 api_router.include_router(farm_exchange_router)
 api_router.include_router(signals_router)
 api_router.include_router(planner_router)
+api_router.include_router(economics_router)
+api_router.include_router(economics_decision_router)

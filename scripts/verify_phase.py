@@ -85,12 +85,24 @@ def p04_steps() -> list[Step]:
     return steps
 
 
+def p05_steps() -> list[Step]:
+    """P05 = cumulative checks + all five acceptance scripts."""
+    steps = p00_steps()
+    steps.append(Step("acceptance-p01", ["bash", "scripts/acceptance_p01.sh"]))
+    steps.append(Step("acceptance-p02", ["bash", "scripts/acceptance_p02.sh"]))
+    steps.append(Step("acceptance-p03", ["bash", "scripts/acceptance_p03.sh"]))
+    steps.append(Step("acceptance-p04", ["bash", "scripts/acceptance_p04.sh"]))
+    steps.append(Step("acceptance-p05", ["bash", "scripts/acceptance_p05.sh"]))
+    return steps
+
+
 PHASES: dict[str, list[Step]] = {
     "P00": p00_steps(),
     "P01": p01_steps(),
     "P02": p02_steps(),
     "P03": p03_steps(),
     "P04": p04_steps(),
+    "P05": p05_steps(),
 }
 
 

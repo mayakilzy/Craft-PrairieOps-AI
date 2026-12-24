@@ -37,6 +37,26 @@ no fast-forward, no force-push):
 - Approval evidence published to repo-info under
   `Craft-PrairieOps-AI/P03/approval/`.
 
+## P05 — scenario simulator, economics and decision memory (2026-12-24, READY_FOR_REVIEW)
+
+Immutable what-if scenario branches (fork a plan snapshot with typed
+changes, run the deterministic P04 planner, MODELED labels, explicit
+discard); a pure Decimal/cents CAD comparator (expected loss, modeled
+advantage — never an observed saving — break-even with NOT_APPLICABLE /
+out-of-range honesty, weighted mutually exclusive scenario sets
+validated to sum to 1, sensitivity grids, assumptions and omitted
+categories); authorized, version-specific plan approval (exact candidate
+version, independent verification, current data, unknown constraints
+block, explicit partial acknowledgment, superseded/withdrawn states);
+decision records and an actual-observation/outcome ledger with evidence
+provenance, aggregate limits (no double counting), replacement-style
+corrections and modeled-vs-observed shown side by side (never causal
+savings); scoped domain events (scenario.branch.*, plan.approved,
+plan.decision.withdrawn, outcome.recorded); an "Economics & decisions"
+farm-portal tab. Acceptance T01–T06: 40/40 checks (fixture-exact
+6400/5100/1300, 1600/3900/−2300, 0/3500, break-even 0.2916666667).
+Report: docs/reports/P05_2026-12-24.md.
+
 ## P04 review-01 corrections (2026-12-24, commit 15f565e)
 
 Focused corrective round on the accepted architecture: canonical
