@@ -203,21 +203,32 @@
       "name": "Harvest optimization",
       "state": "READY_FOR_REVIEW",
       "approval": null,
-      "revision": "106e5b3",
+      "revision": "15f565e",
       "evidence": {
         "report": "docs/reports/P04_2026-12-24.md",
-        "verify_output": "docs/reports/assets_p04/verify_output.txt",
-        "acceptance_output": "docs/reports/assets_p04/acceptance_output.txt",
+        "review01_report": "docs/reports/P04_REVIEW-01_2026-12-24.md",
+        "verify_output": "docs/reports/assets_p04/verify_output_review01.txt",
+        "acceptance_output": "docs/reports/assets_p04/acceptance_output_review01.txt",
         "screenshots": [
           "docs/reports/assets_p04/planner_schedule_desktop.png",
           "docs/reports/assets_p04/planner_replan_diff_desktop.png",
           "docs/reports/assets_p04/planner_mobile.png"
         ],
-        "tests_passed": 484,
-        "acceptance_checks": "P01 35/35 + P02 72/72 + P03 37/37 + P04 51/51 PASS (P04 verify at 106e5b3: 9/10 — lint-only findings fixed in the follow-up commit, ruff clean)"
+        "tests_passed": 530
       },
       "branch": "p04-harvest-optimizer",
-      "started": "2026-12-24"
+      "started": "2026-12-24",
+      "review_rounds": [
+        {
+          "round": "review-01",
+          "date": "2026-12-24",
+          "tested_commit": "15f565e",
+          "corrections": "canonical disruptions; field-level conflicts; strict quantities/timestamps; rule-aware P03 eligibility; CASE feasibility vs operational readiness; honest storage/transport; fingerprint freshness; live replan reconciliation; bounded-search fixes",
+          "tests_passed": 530,
+          "acceptance_checks": "52/52 PASS",
+          "verify": "10/10 steps, exit 0"
+        }
+      ]
     },
     {
       "id": "P05",

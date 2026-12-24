@@ -37,6 +37,28 @@ no fast-forward, no force-push):
 - Approval evidence published to repo-info under
   `Craft-PrairieOps-AI/P03/approval/`.
 
+## P04 review-01 corrections (2026-12-24, commit 15f565e)
+
+Focused corrective round on the accepted architecture: canonical
+disruption structure; forward-only horizon alignment (midnight-based,
+non-hourly consistent); field-identity field-slot conflicts (engine +
+independent verifier, with counterexample regression); strict assignment
+quantities (NaN/inf/bool/nonpositive), canonical-timestamp consistency
+and floored capacity/tonnage budgets; baseline verified before becoming
+the incumbent (verified safe fallback); rule-aware P03 window
+authorization (operation, crop scope, current-active rule version,
+archived-field skip); CASE feasibility never presented as operational
+readiness; honest storage (nominal-capacity assumption) and transport
+(never silent per-slot throughput); compact fingerprint freshness
+(availability, storage, fields, windows, elapsed slots, mode) and live
+FARM_DATA replan reconciliation (performed acreage never subtracted
+twice, elapsed slots excluded, hypothetical changes as explicit scenario
+assumptions); bounded-search fixes (cooperative deadline everywhere, lazy
+move generation, REASSIGN release-first, smallest-signature tie-break,
+named blocking constraints, structured validation for malformed
+records). 530 tests, acceptance 52/52, verify 10/10. Report:
+docs/reports/P04_REVIEW-01_2026-12-24.md.
+
 ## P04 — harvest constraint planner (2026-12-24, READY_FOR_REVIEW)
 
 Implemented on branch `p04-harvest-optimizer` from the approved P03
