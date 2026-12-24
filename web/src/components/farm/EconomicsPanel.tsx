@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
-import { ApiError, apiGet, apiSend } from "../../api/client";
+import { ApiError, apiSend } from "../../api/client";
 import { useApi } from "../../hooks/useApi";
 import { ErrorState } from "../ErrorState";
 import { LoadingState } from "../LoadingState";
@@ -247,26 +247,13 @@ function Comparator() {
 
 function Scenarios({ canManage }: { canManage: boolean }) {
   const plans = useApi<{ items: PlanRow[] }>("/api/v1/plans");
-  const [items, setItems] = useState<ScenarioRow[] | null>(null);
+  const list = useApi<{ items: ScenarioRow[] }>("/api/v1/economics/scenarios");
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("Outage what-if");
   const [planId, setPlanId] = useState("");
   const [slots, setSlots] = useState("1 2");
 
-  const reload = useCallback(async () => {
-    try {
-      const res = await apiGet<{ items: ScenarioRow[] }>("/api/v1/economics/scenarios");
-      setItems(res.items);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Loading scenarios failed.");
-    }
-  }, []);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
-
-  if (items === null && error === null && plans.loading) return <LoadingState label="Loading scenarios…" />;
+  if (list.loading && !list.data) return <LoadingState label="Loading scenarios…" />;
   if (plans.error) return <ErrorState message={plans.error} onRetry={plans.reload} />;
 
   return (
@@ -292,7 +279,7 @@ function Scenarios({ canManage }: { canManage: boolean }) {
                   ],
                 },
               });
-              await reload();
+              await list.reload();
             } catch (err) {
               setError(err instanceof ApiError ? err.message : "Creating the scenario failed.");
             }
@@ -331,7 +318,7 @@ function Scenarios({ canManage }: { canManage: boolean }) {
           </tr>
         </thead>
         <tbody>
-          {(items ?? []).map((s) => (
+          {(list.data?.items ?? []).map((s) => (
             <tr key={s.id}>
               <td>{s.name}</td>
               <td>{s.status}</td>
@@ -343,7 +330,7 @@ function Scenarios({ canManage }: { canManage: boolean }) {
                     onClick={async () => {
                       try {
                         await apiSend(`/api/v1/economics/scenarios/${s.id}/discard`, "POST");
-                        await reload();
+                        await list.reload();
                       } catch (err) {
                         setError(err instanceof ApiError ? err.message : "Discarding failed.");
                       }
@@ -355,7 +342,7 @@ function Scenarios({ canManage }: { canManage: boolean }) {
               </td>
             </tr>
           ))}
-          {items && items.length === 0 && (
+          {list.data && list.data.items.length === 0 && (
             <tr>
               <td colSpan={4}>No scenarios yet — branch one from a plan above.</td>
             </tr>
@@ -368,25 +355,12 @@ function Scenarios({ canManage }: { canManage: boolean }) {
 
 function Decisions({ canManage }: { canManage: boolean }) {
   const plans = useApi<{ items: PlanRow[] }>("/api/v1/plans");
-  const [decisions, setDecisions] = useState<DecisionRow[] | null>(null);
+  const list = useApi<{ items: DecisionRow[] }>("/api/v1/decisions");
   const [error, setError] = useState<string | null>(null);
   const [planId, setPlanId] = useState("");
   const [rationale, setRationale] = useState("dry window confirmed");
 
-  const load = useCallback(async () => {
-    try {
-      const res = await apiGet<{ items: DecisionRow[] }>("/api/v1/decisions");
-      setDecisions(res.items);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Loading decisions failed.");
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  if (decisions === null && error === null && plans.loading) return <LoadingState label="Loading decisions…" />;
+  if (list.loading && !list.data) return <LoadingState label="Loading decisions…" />;
   if (plans.error) return <ErrorState message={plans.error} onRetry={plans.reload} />;
 
   const selected = (plans.data?.items ?? []).find(
@@ -418,7 +392,7 @@ function Decisions({ canManage }: { canManage: boolean }) {
                 body.acknowledged_unmet = [];
               }
               await apiSend(`/api/v1/plans/${selected.id}/approve`, "POST", body);
-              await load();
+              await list.reload();
             } catch (err) {
               setError(err instanceof ApiError ? err.message : "Approval failed.");
             }
@@ -455,7 +429,7 @@ function Decisions({ canManage }: { canManage: boolean }) {
           </tr>
         </thead>
         <tbody>
-          {(decisions ?? []).map((d) => (
+          {(list.data?.items ?? []).map((d) => (
             <tr key={d.id}>
               <td>{d.plan_id}</td>
               <td>v{d.plan_version}</td>
@@ -464,7 +438,7 @@ function Decisions({ canManage }: { canManage: boolean }) {
               <td>{new Date(d.approved_at).toLocaleString()}</td>
             </tr>
           ))}
-          {decisions && decisions.length === 0 && (
+          {list.data && list.data.items.length === 0 && (
             <tr>
               <td colSpan={5}>No approvals yet.</td>
             </tr>
@@ -476,26 +450,13 @@ function Decisions({ canManage }: { canManage: boolean }) {
 }
 
 function Ledger({ canManage }: { canManage: boolean }) {
-  const [ledger, setLedger] = useState<Ledger | null>(null);
+  const list = useApi<Ledger>("/api/v1/outcomes");
   const [error, setError] = useState<string | null>(null);
   const [taskRef, setTaskRef] = useState("F1");
   const [area, setArea] = useState("40");
   const [evidence, setEvidence] = useState("INVOICE");
 
-  const load = useCallback(async () => {
-    try {
-      const res = await apiGet<Ledger>("/api/v1/outcomes");
-      setLedger(res);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Loading the ledger failed.");
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  if (ledger === null && error === null) return <LoadingState label="Loading outcome ledger…" />;
+  if (list.loading && !list.data) return <LoadingState label="Loading outcome ledger…" />;
 
   return (
     <div className="stack-md">
@@ -516,7 +477,7 @@ function Ledger({ canManage }: { canManage: boolean }) {
                 completed_area_ac: Number(area),
                 evidence_type: evidence,
               });
-              await load();
+              await list.reload();
             } catch (err) {
               setError(err instanceof ApiError ? err.message : "Recording the outcome failed.");
             }
@@ -542,7 +503,7 @@ function Ledger({ canManage }: { canManage: boolean }) {
         </form>
       )}
       {error && <ErrorState message={error} />}
-      {ledger && (
+      {list.data && (
         <>
           <table className="data-table">
             <caption>Observed completions by task</caption>
@@ -553,22 +514,22 @@ function Ledger({ canManage }: { canManage: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {Object.entries(ledger.observed_by_task_ac).map(([ref, ac]) => (
+              {Object.entries(list.data.observed_by_task_ac).map(([ref, ac]) => (
                 <tr key={ref}>
                   <td>{ref}</td>
                   <td>{ac}</td>
                 </tr>
               ))}
-              {Object.keys(ledger.observed_by_task_ac).length === 0 && (
+              {Object.keys(list.data.observed_by_task_ac).length === 0 && (
                 <tr>
                   <td colSpan={2}>No observations recorded yet.</td>
                 </tr>
               )}
             </tbody>
           </table>
-          {ledger.modeled && (
+          {list.data?.modeled && (
             <p className="muted">
-              Modeled plan total: {ledger.modeled.fulfilled_ac} ac. {ledger.modeled.note}.
+              Modeled plan total: {list.data.modeled.fulfilled_ac} ac. {list.data.modeled.note}.
             </p>
           )}
         </>

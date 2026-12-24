@@ -366,7 +366,6 @@ class TestP05T06OutcomeLedger:
             json={"expected_version": plan["version"], "rationale": "approved for execution"},
         )
         assert approve.status_code == 200
-        decision = approve.json()
 
         # Record the actual 40 completed acres with provenance.
         res = owner.post(
