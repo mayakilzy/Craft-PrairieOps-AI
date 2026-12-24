@@ -1,7 +1,7 @@
 # P04 pre-merge maintenance — corrective report (conditional approval)
 
 **Status after maintenance:** ready for merge — P04 CONDITIONALLY APPROVED conditions met
-**Tested implementation revision:** this branch head (see the verification log for the exact SHA)
+**Tested implementation revision:** `0a68853` (branch `p04-harvest-optimizer`, on top of the reviewed review-01 `15f565e`/docs `8ee9bdd`)
 **Scope:** the four targeted maintenance items only — no solver replacement, no new infrastructure, no P05 work.
 
 ## Maintenance A — Partially elapsed slots
