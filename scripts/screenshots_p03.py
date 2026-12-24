@@ -130,6 +130,33 @@ def main() -> int:
                 shot(page, "signals_hypothetical_desktop")
                 ctx.close()
 
+                # Desktop (review-01): the corrected confirmation flow —
+                # evaluate a candidate, then confirm that specific stored
+                # assessment; the USER_CONFIRMED row shows execution-ready
+                # with the confirming user and time, and the source
+                # candidate is marked stale (window_confirmed).
+                ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+                login_page = ctx.new_page()
+                login(login_page, base, "U_FARM_A_OWNER")
+                login_page.close()
+                page = open_signals(ctx)
+                page.get_by_role("button", name="Refresh source (authorized)").click()
+                page.wait_for_selector("text=Source refreshed.", timeout=10_000)
+                page.get_by_role("button", name="Record readiness").click()
+                page.wait_for_selector("text=Readiness for F1 recorded as READY.", timeout=10_000)
+                page.get_by_role("button", name="Evaluate forecast candidate").click()
+                page.wait_for_selector("text=FORECAST_CANDIDATE", timeout=10_000)
+                page.get_by_role("button", name="Confirm window").first.click()
+                page.wait_for_selector(
+                    "text=Window confirmed — boundary and current inputs revalidated.",
+                    timeout=10_000,
+                )
+                page.wait_for_selector("text=USER_CONFIRMED", timeout=10_000)
+                page.wait_for_selector("text=confirmed by U_FARM_A_OWNER", timeout=10_000)
+                page.wait_for_selector("text=window_confirmed", timeout=10_000)
+                shot(page, "signals_confirmed_desktop")
+                ctx.close()
+
                 # Mobile (375×812): the same panel responsive.
                 ctx = browser.new_context(viewport={"width": 375, "height": 812})
                 login_page = ctx.new_page()

@@ -58,12 +58,16 @@ interface WindowItem {
   signal_state: string;
   readiness_status: string;
   execution_ready: boolean;
+  expired: boolean;
   stale: boolean;
   stale_reason: string | null;
   state_version: number;
   slot_start_at: string;
   slot_end_at: string;
   assumed_inputs: Record<string, unknown>;
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  confirmed_from_assessment_id: string | null;
   created_at: string;
 }
 
@@ -177,6 +181,12 @@ export function SignalsPanel({
   for (const w of windows.data?.items ?? []) {
     if (w.stale) {
       alerts.push(`Window on ${w.field_ref} (${w.result}) is stale: ${w.stale_reason}.`);
+      break;
+    }
+  }
+  for (const w of windows.data?.items ?? []) {
+    if (w.expired && w.provenance === "USER_CONFIRMED") {
+      alerts.push(`Confirmed window on ${w.field_ref} has expired and is no longer execution-ready.`);
       break;
     }
   }
@@ -335,8 +345,11 @@ export function SignalsPanel({
         <p className="muted">
           Every slot carries ELIGIBLE / INELIGIBLE / UNKNOWN with explicit
           reasons and the rule version that produced it. Forecast candidates
-          are uncertain estimates — only a user-confirmed window is
-          execution-oriented, and hypothetical scenarios never are.
+          are uncertain estimates. Confirming a window targets one stored
+          eligible candidate, revalidates it against current inputs and
+          records who confirmed it — a stale or expired window is never
+          execution-ready, and actual plan approval stays with the planning
+          workflow. Hypothetical scenarios are never execution-ready.
           {rules.data?.items?.[0]
             ? ` Active rule: ${rules.data.items[0].rule_id} v${rules.data.items[0].version} (${rules.data.items[0].validation_status} — ${rules.data.items[0].limitations}).`
             : ""}
@@ -403,12 +416,18 @@ export function SignalsPanel({
                       {w.stale && (
                         <div className="muted">stale: {w.stale_reason} (v{w.state_version})</div>
                       )}
+                      {w.expired && <div className="muted">expired (in the past)</div>}
                     </td>
                     <td>{w.reasons.join(", ")}</td>
                     <td>
                       {w.provenance}
                       {w.provenance === "HYPOTHETICAL" && (
                         <div className="muted">assumed: {JSON.stringify(w.assumed_inputs)}</div>
+                      )}
+                      {w.confirmed_by && (
+                        <div className="muted">
+                          confirmed by {w.confirmed_by} at {fmt(w.confirmed_at)}
+                        </div>
                       )}
                     </td>
                     <td>
@@ -419,7 +438,8 @@ export function SignalsPanel({
                       {canManage &&
                         w.provenance === "FORECAST_CANDIDATE" &&
                         w.result === "ELIGIBLE" &&
-                        !w.stale && (
+                        !w.stale &&
+                        !w.expired && (
                           <button
                             type="button"
                             disabled={busy}
@@ -427,11 +447,10 @@ export function SignalsPanel({
                               void run(
                                 () =>
                                   apiSend("/api/v1/signals/windows/confirm", "POST", {
-                                    field_ref: w.field_ref,
-                                    start_at: w.slot_start_at,
-                                    end_at: w.slot_end_at,
+                                    assessment_id: w.id,
+                                    expected_state_version: w.state_version,
                                   }),
-                                "Window confirmed (user-confirmed boundary).",
+                                "Window confirmed — boundary and current inputs revalidated.",
                               )
                             }
                           >

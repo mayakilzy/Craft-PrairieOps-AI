@@ -97,6 +97,12 @@ class WorkWindowAssessment(TimestampMixin, Base):
     state_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     stale: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     stale_reason: Mapped[str | None] = mapped_column(String(64))
+    # Review-01 Task 2: confirmation is an explicit, attributable act on a
+    # specific assessment — the confirming user, time and origin assessment
+    # are recorded (nullable: forecast candidates are unconfirmed).
+    confirmed_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("app_users.id"))
+    confirmed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_from_assessment_id: Mapped[str | None] = mapped_column(String(36))
     origin: Mapped[str] = mapped_column(String(16), default="DERIVED")
     demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 

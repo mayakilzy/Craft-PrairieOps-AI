@@ -88,7 +88,6 @@ class TestDisposableImportAcknowledgment:
         assert reset.json()["error"]["code"] == "mixed_origin_database"
 
     def test_acknowledged_import_is_disposable_and_resets(self, seeded_db):
-
         client = _owner_client(seeded_db)
         geojson = {
             "type": "FeatureCollection",

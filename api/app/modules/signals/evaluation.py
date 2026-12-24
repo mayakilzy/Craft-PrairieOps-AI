@@ -5,6 +5,14 @@ empirical-rate baseline and score the holdout with the Brier score. No
 future information can leak (every issued_at must precede its event_time,
 and the holdout is strictly after the training window); too few samples
 yield INSUFFICIENT_DATA, never a fake accuracy.
+
+Review-01 Task 5 hard rules:
+- Training and holdout records are DISJOINT and strictly chronological:
+  requested counts are validated against the valid dataset size, and no
+  equal-time record may straddle the train/holdout boundary (training
+  labels must have been observable before the holdout starts).
+- Invalid partitions raise :class:`InvalidSplit`, which run_baseline turns
+  into an explicit INSUFFICIENT_DATA result — never an unhandled 500.
 """
 
 from __future__ import annotations
@@ -17,6 +25,9 @@ COMPLETED = "COMPLETED"
 INSUFFICIENT_DATA = "INSUFFICIENT_DATA"
 
 METHOD = "constant empirical train rate"
+# Model identity persisted with every run so results stay interpretable
+# when the baseline mechanics evolve (review-01 Task 5: model/version info).
+MODEL = {"kind": "constant_empirical_rate", "version": 1}
 # A constant-rate baseline needs at least two training labels and one
 # holdout label to mean anything; below that the run is INSUFFICIENT_DATA.
 MIN_TRAIN = 2
@@ -29,6 +40,16 @@ DEFAULT_LIMITATIONS = (
     "train-rate baseline is transparent by construction; a richer model "
     "would have to beat it on a held-out set before being considered."
 )
+
+
+class InvalidSplit(ValueError):
+    """The requested chronological partition is impossible (Task 5).
+
+    Raised for non-negative violations: counts summing beyond the dataset,
+    or an equal-time record straddling the train/holdout boundary. The API
+    surfaces this as an explicit INSUFFICIENT_DATA result with the reason —
+    never an unhandled HTTP 500.
+    """
 
 
 def _parse_ts(value: object) -> dt.datetime | None:
@@ -73,21 +94,60 @@ def validate_records(records: list[dict]) -> tuple[list[dict], list[dict]]:
     return valid, rejected
 
 
+def _default_counts(total: int) -> tuple[int, int]:
+    # First two thirds train, last third holdout (at least the minimums
+    # when the data allows).
+    train = max(MIN_TRAIN, (total * 2) // 3)
+    return train, total - train
+
+
 def chronological_split(
     records: list[dict], train_count: int | None = None, test_count: int | None = None
 ) -> tuple[list[dict], list[dict]]:
     """Sort by event_time, then take the FIRST n as training and the LAST m
-    as holdout — the holdout is strictly later in time than training."""
+    as holdout. The two sets are disjoint and strictly chronological:
+
+    - explicit counts are validated: non-negative, summing to at most the
+      dataset, and never leaving an equal-time record on both sides of the
+      boundary (``max(train event_time) < min(test event_time)`` — the
+      training labels must exist before the holdout prediction cutoff);
+      violations raise :class:`InvalidSplit`;
+    - default counts (None) absorb boundary-equal holdout records into the
+      training set until the split is strictly chronological, so a default
+      run never straddles equal times either.
+    """
     ordered = sorted(records, key=lambda r: (r["event_time"], r["issued_at"]))
-    if train_count is None or test_count is None:
-        # Default: first two thirds train, last third holdout (at least the
-        # minimums when the data allows).
-        total = len(ordered)
-        default_train = max(MIN_TRAIN, (total * 2) // 3)
-        train_count = train_count if train_count is not None else default_train
-        test_count = test_count if test_count is not None else total - train_count
+    total = len(ordered)
+    default_mode = train_count is None and test_count is None
+    if default_mode:
+        train_count, test_count = _default_counts(total)
+    elif train_count is None:
+        train_count = total - test_count
+    elif test_count is None:
+        test_count = total - train_count
+    if not isinstance(train_count, int) or not isinstance(test_count, int):
+        raise InvalidSplit("train_count and test_count must be integers")
+    if train_count < 0 or test_count < 0:
+        raise InvalidSplit("train_count and test_count must be non-negative")
+    if train_count + test_count > total:
+        raise InvalidSplit(
+            f"requested partition ({train_count} train + {test_count} test) exceeds the "
+            f"{total} valid records — training and holdout must be disjoint"
+        )
     train = ordered[:train_count]
-    test = ordered[len(ordered) - test_count :] if test_count > 0 else []
+    test = ordered[total - test_count :] if test_count > 0 else []
+
+    # Strict chronology: no equal-time record may straddle the boundary.
+    while train and test and test[0]["event_time"] <= max(r["event_time"] for r in train):
+        if default_mode:
+            # default mode: absorb the boundary-equal record into training
+            train.append(test.pop(0))
+            continue
+        raise InvalidSplit(
+            "equal-time records would straddle the train/holdout boundary "
+            "(training labels must exist before the holdout starts); choose counts "
+            "that split on distinct event times"
+        )
     return train, test
 
 
@@ -96,6 +156,18 @@ def brier_score(probabilities: list[float], labels: list[int]) -> float:
     if not labels:
         raise ValueError("brier score needs at least one holdout label")
     return sum((p - y) ** 2 for p, y in zip(probabilities, labels, strict=True)) / len(labels)
+
+
+def _split_bounds(train: list[dict], test: list[dict]) -> dict:
+    return {
+        "train_from": train[0]["event_time"].isoformat() if train else None,
+        "train_until": train[-1]["event_time"].isoformat() if train else None,
+        "holdout_from": test[0]["event_time"].isoformat() if test else None,
+        "holdout_until": test[-1]["event_time"].isoformat() if test else None,
+        "train_event_times": [r["event_time"].isoformat() for r in train],
+        "test_event_times": [r["event_time"].isoformat() for r in test],
+        "disjoint": True,
+    }
 
 
 def run_baseline(
@@ -107,17 +179,20 @@ def run_baseline(
 ) -> dict:
     """Validate → chronological split → constant-rate baseline → metrics.
 
-    Returns train_rate, brier, counts, coverage, split bounds, status.
-    All values are computed from the records; nothing is hardcoded."""
+    Returns train_rate, brier, counts, coverage, model identity, split
+    boundaries, lineage inputs and status. All values are computed from the
+    records; nothing is hardcoded. An impossible partition becomes an
+    explicit INSUFFICIENT_DATA result with the reason (never an exception
+    escaping to a 500)."""
     valid, rejected = validate_records(records)
     coverage_pct = round(100.0 * len(valid) / len(records), 2) if records else 0.0
-    train, test = chronological_split(valid, train_count, test_count)
 
     out: dict = {
         "method": METHOD,
+        "model": dict(MODEL),
         "status": INSUFFICIENT_DATA,
-        "train_count": len(train),
-        "test_count": len(test),
+        "train_count": 0,
+        "test_count": 0,
         "total_records": len(records),
         "valid_records": len(valid),
         "rejected_records": rejected,
@@ -127,10 +202,20 @@ def run_baseline(
         "predictions": [],
         "source": source_label,
         "limitations": DEFAULT_LIMITATIONS,
-        "split": {
-            "train_event_times": [r["event_time"].isoformat() for r in train],
-            "test_event_times": [r["event_time"].isoformat() for r in test],
-        },
+        "split": {"requested_train_count": train_count, "requested_test_count": test_count},
+    }
+    try:
+        train, test = chronological_split(valid, train_count, test_count)
+    except InvalidSplit as exc:
+        out["invalid_split"] = True
+        out["insufficient_reason"] = f"invalid_split: {exc}"
+        return out
+
+    out["train_count"] = len(train)
+    out["test_count"] = len(test)
+    out["split"] = _split_bounds(train, test) | {
+        "requested_train_count": train_count,
+        "requested_test_count": test_count,
     }
     if len(train) < MIN_TRAIN or len(test) < MIN_TEST:
         out["insufficient_reason"] = (
@@ -139,12 +224,8 @@ def run_baseline(
         )
         return out
 
-    # No future leakage: every holdout event is strictly after training.
-    max_train_time = max(r["event_time"] for r in train)
-    min_test_time = min(r["event_time"] for r in test)
-    if min_test_time < max_train_time:
-        raise ValueError("holdout overlaps training window — chronological split violated")
-
+    # No future leakage: every holdout event is strictly after training —
+    # guaranteed by chronological_split (equal-time straddling is rejected).
     rate = sum(r["label"] for r in train) / len(train)
     probabilities = [rate] * len(test)
     labels = [r["label"] for r in test]

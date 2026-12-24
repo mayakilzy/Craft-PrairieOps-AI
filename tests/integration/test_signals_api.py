@@ -9,6 +9,7 @@ import datetime as dt
 import pytest
 from conftest import login
 from fastapi.testclient import TestClient
+from sqlalchemy import select as _sa_select
 
 from api.app import clock
 from api.app.config import Settings
@@ -397,3 +398,627 @@ def _count_signals(seeded_db) -> int:
     factory = create_session_factory(database_url=seeded_db)
     with factory() as session:
         return len(list(session.scalars(WeatherSignal.__table__.select())))
+
+
+# ----------------------------------------------------------- review-01 ----
+# Regression tests for the P03 review-01 corrective tasks. Each test hits
+# the corrected boundary or bypass directly through the real API.
+
+
+def _domain_events(seeded_db, event_type):
+    """ORM rows (not core-table scalars) so payload/origin are accessible."""
+    factory = create_session_factory(database_url=seeded_db)
+    with factory() as session:
+        return list(
+            session.scalars(_sa_select(DomainEvent).where(DomainEvent.event_type == event_type))
+        )
+
+
+def _latest_windows(client, field_ref=None):
+    path = "/api/v1/signals/windows" + (f"?field_ref={field_ref}" if field_ref else "")
+    res = client.get(path)
+    assert res.status_code == 200, res.text[:400]
+    return res.json()["items"]
+
+
+def _evaluate(client, **payload):
+    res = client.post("/api/v1/signals/windows/evaluate", json=payload)
+    assert res.status_code == 200, res.text[:400]
+    return res.json()
+
+
+class TestReview01Task1WindowValidation:
+    """Malformed/large windows → structured 422; final slot clipped;
+    rule crop/operation scope enforced; freshness bypass closed."""
+
+    def test_unreasonably_large_window_rejected_with_structured_error(self, seeded_db, owner):
+        _refresh(owner)
+        sig = _evaluate(owner, field_ref="F1", slot_minutes=30)["signal"]
+        res = owner.post(
+            "/api/v1/signals/windows/evaluate",
+            json={
+                "field_ref": "F1",
+                "slot_minutes": 15,
+                "window_start": sig["valid_from"],
+                "window_end": "2027-01-01T00:00:00Z",
+            },
+        )
+        assert res.status_code == 422
+        error = res.json()["error"]
+        assert error["code"] == "window_invalid"
+        assert "documented limit" in error["message"]
+
+    def test_final_slot_clipped_to_requested_window_end(self, seeded_db, owner):
+        _refresh(owner)
+        sig = _evaluate(owner, field_ref="F1", slot_minutes=30)["signal"]
+        window_end = sig["valid_to"].replace("Z", "+00:00")
+        from datetime import datetime as _dt
+
+        end = _dt.fromisoformat(window_end) + dt.timedelta(minutes=15)
+        _evaluate(
+            owner,
+            field_ref="F1",
+            slot_minutes=30,
+            window_start=sig["valid_from"],
+            window_end=end.isoformat(),
+        )
+        rows = [w for w in _latest_windows(owner, "F1") if not w["stale"]]
+        assert rows
+        max_end = max(w["slot_end_at"] for w in rows)
+        assert max_end <= end.isoformat(), "no slot may extend past the requested end"
+        # The final slot is clipped, not rounded up to a full 30 minutes.
+        assert max_end == end.isoformat()
+
+    def test_rule_crop_scope_enforced(self, seeded_db, owner):
+        create = owner.post(
+            "/api/v1/signals/rules",
+            json={
+                "rule_id": "R_WHEAT_ONLY",
+                "version": 1,
+                "crop_codes": ["WHEAT"],
+                "conditions": {"max_precip_probability": 0.3},
+            },
+        )
+        assert create.status_code == 200, create.text[:300]
+        # F2 grows CANOLA — a WHEAT-only rule must not evaluate it.
+        res = owner.post(
+            "/api/v1/signals/windows/evaluate",
+            json={"field_ref": "F2", "rule_id": "R_WHEAT_ONLY", "slot_minutes": 30},
+        )
+        assert res.status_code == 422
+        assert res.json()["error"]["code"] == "rule_not_applicable"
+        assert "CANOLA" in res.json()["error"]["message"]
+
+    def test_rule_operation_scope_enforced(self, seeded_db, owner):
+        _refresh(owner)
+        res = owner.post(
+            "/api/v1/signals/windows/evaluate",
+            json={"field_ref": "F1", "operation": "SWATHING", "slot_minutes": 30},
+        )
+        assert res.status_code == 422
+        assert res.json()["error"]["code"] == "rule_not_applicable"
+
+    def test_stale_signal_with_freshness_disabled_never_eligible(self, seeded_db, owner):
+        """The Task 1 bypass: a rule that disables freshness checking must
+        not turn stale/missing required signals into ELIGIBLE slots."""
+        create = owner.post(
+            "/api/v1/signals/rules",
+            json={
+                "rule_id": "R_NO_FRESHNESS",
+                "version": 1,
+                "conditions": {"max_precip_probability": 0.3, "freshness_required": False},
+            },
+        )
+        assert create.status_code == 200, create.text[:300]
+        # Advance the clock past every stored signal's expiry.
+        clock.set_now(clock.utcnow() + dt.timedelta(hours=6))
+        body = _evaluate(owner, field_ref="F1", rule_id="R_NO_FRESHNESS", slot_minutes=30)
+        assert body["readiness_status"] == "UNKNOWN"
+        eligible = [g for g in body["slots"] if g["result"] == "ELIGIBLE"]
+        assert not eligible, "stale required signals must never yield ELIGIBLE"
+        assert any("SIGNAL_STALE" in g["reasons"] for g in body["slots"])
+
+    def test_missing_signal_with_freshness_disabled_never_eligible(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC", public_adapter_enabled=False)
+        create = client.post(
+            "/api/v1/signals/rules",
+            json={
+                "rule_id": "R_NO_FRESHNESS",
+                "version": 1,
+                "conditions": {"max_precip_probability": 0.3, "freshness_required": False},
+            },
+        )
+        assert create.status_code == 200, create.text[:300]
+        body = _evaluate(client, field_ref="F1", rule_id="R_NO_FRESHNESS", slot_minutes=30)
+        eligible = [g for g in body["slots"] if g["result"] == "ELIGIBLE"]
+        assert not eligible, "missing required signals must never yield ELIGIBLE"
+        assert all(g["result"] == "UNKNOWN" for g in body["slots"])
+
+
+class TestReview01Task2Confirmation:
+    """Confirmation is authoritative and traceable: specific assessment id
+    + expected version, revalidation against current inputs, attribution,
+    and structured rejections for every bypass."""
+
+    def _eligible_candidate(self, client):
+        _refresh(client)
+        ready = client.post(
+            "/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"}
+        )
+        assert ready.status_code == 200, ready.text[:300]
+        _evaluate(client, field_ref="F1", slot_minutes=30)
+        rows = [
+            w
+            for w in _latest_windows(client, "F1")
+            if w["provenance"] == "FORECAST_CANDIDATE"
+            and w["result"] == "ELIGIBLE"
+            and not w["stale"]
+            and not w["expired"]
+        ]
+        assert rows
+        return rows[0]
+
+    def _confirm(self, client, assessment, **overrides):
+        payload = {
+            "assessment_id": assessment["id"],
+            "expected_state_version": assessment["state_version"],
+        }
+        payload.update(overrides)
+        return client.post("/api/v1/signals/windows/confirm", json=payload)
+
+    def test_confirmation_success_flow_is_revalidated_and_traceable(self, seeded_db, owner):
+        candidate = self._eligible_candidate(owner)
+        res = self._confirm(owner, candidate)
+        assert res.status_code == 200, res.text[:500]
+        body = res.json()
+        assert body["provenance"] == "USER_CONFIRMED"
+        assert body["execution_ready"] is True
+        assert body["result"] == "ELIGIBLE"
+        assert body["confirmed_from_assessment_id"] == candidate["id"]
+        assert body["confirmed_by"] == "U_FARM_A_OWNER"
+        assert body["confirmed_at"] is not None
+        assert "USER_CONFIRMED_WINDOW" in body["reasons"]
+        assert body["rule_id"] == candidate["rule_id"]
+        assert body["rule_version"] == candidate["rule_version"]
+        assert body["slot_start_at"] == candidate["slot_start_at"]
+
+        # The source candidate is superseded: stale, preserved, versioned.
+        superseded = [w for w in _latest_windows(owner, "F1") if w["id"] == candidate["id"]]
+        assert superseded and superseded[0]["stale"]
+        assert superseded[0]["stale_reason"] == "window_confirmed"
+
+        # Event carries the confirmed window id and attribution.
+        events = _domain_events(seeded_db, "signal.window.confirmed")
+        assert events
+        import json as _json
+
+        payload = _json.loads(events[-1].payload_json)
+        assert payload["confirmed_by"] == "U_FARM_A_OWNER"
+        assert payload["confirmed_from_assessment_id"] == candidate["id"]
+        assert payload["revalidated"] is True
+
+    def test_double_confirmation_rejected(self, seeded_db, owner):
+        candidate = self._eligible_candidate(owner)
+        first = self._confirm(owner, candidate)
+        assert first.status_code == 200
+        second = self._confirm(owner, candidate)
+        assert second.status_code == 422
+        assert second.json()["error"]["code"] == "confirmation_rejected"
+
+    def test_unknown_assessment_id_rejected(self, seeded_db, owner):
+        res = owner.post(
+            "/api/v1/signals/windows/confirm",
+            json={"assessment_id": "does-not-exist", "expected_state_version": 1},
+        )
+        assert res.status_code == 404
+
+    def test_wrong_expected_version_rejected(self, seeded_db, owner):
+        candidate = self._eligible_candidate(owner)
+        res = self._confirm(owner, candidate, expected_state_version=candidate["state_version"] + 5)
+        assert res.status_code == 409
+        assert res.json()["error"]["code"] == "window_version_conflict"
+
+    def test_hypothetical_cannot_be_confirmed(self, seeded_db, owner):
+        _refresh(owner)
+        hypo = owner.post(
+            "/api/v1/signals/windows/hypothetical",
+            json={
+                "field_ref": "F1",
+                "assumed_precip_probability": 0.10,
+                "assumed_readiness": "READY",
+                "start_at": (clock.utcnow() + dt.timedelta(hours=1)).isoformat(),
+                "end_at": (clock.utcnow() + dt.timedelta(hours=2)).isoformat(),
+            },
+        )
+        assert hypo.status_code == 200, hypo.text[:300]
+        row = hypo.json()
+        res = self._confirm(owner, row)
+        assert res.status_code == 422
+        assert res.json()["error"]["code"] == "confirmation_rejected"
+
+    def test_hard_closed_period_cannot_be_confirmed_eligible(self, seeded_db, owner):
+        """An explicitly blocked period must never become an eligible
+        window through confirmation alone (Task 2)."""
+        _refresh(owner)
+        ready = owner.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        assert ready.status_code == 200
+        sig = _evaluate(owner, field_ref="F1", slot_minutes=30)["signal"]
+        blocked = owner.post(
+            "/api/v1/signals/windows/evaluate",
+            json={
+                "field_ref": "F1",
+                "slot_minutes": 30,
+                "hard_closures": [
+                    {"start": sig["valid_from"], "end": sig["valid_to"], "cause": "maintenance"}
+                ],
+            },
+        )
+        assert blocked.status_code == 200
+        assert all(g["result"] != "ELIGIBLE" for g in blocked.json()["slots"])
+        rows = [
+            w
+            for w in _latest_windows(owner, "F1")
+            if w["provenance"] == "FORECAST_CANDIDATE" and w["result"] == "INELIGIBLE"
+        ]
+        assert rows
+        res = self._confirm(owner, rows[0])
+        assert res.status_code == 422
+        error = res.json()["error"]
+        assert error["code"] == "confirmation_rejected"
+
+    def test_stale_assessment_cannot_be_confirmed(self, seeded_db, owner):
+        candidate = self._eligible_candidate(owner)
+        change = owner.post(
+            "/api/v1/signals/readiness", json={"field_ref": "F1", "status": "NOT_READY"}
+        )
+        assert change.status_code == 200
+        res = self._confirm(owner, candidate)
+        assert res.status_code == 422
+        assert res.json()["error"]["code"] == "confirmation_rejected"
+        assert "stale" in res.json()["error"]["message"]
+
+    def test_expired_window_cannot_be_confirmed(self, seeded_db, owner):
+        candidate = self._eligible_candidate(owner)
+        clock.set_now(clock.utcnow() + dt.timedelta(hours=5))
+        res = self._confirm(owner, candidate)
+        assert res.status_code == 422
+        assert res.json()["error"]["code"] == "confirmation_rejected"
+        assert "past" in res.json()["error"]["message"].lower()
+
+    def test_stale_confirmed_window_never_execution_ready_at_read(self, seeded_db, owner):
+        candidate = self._eligible_candidate(owner)
+        confirmed = self._confirm(owner, candidate)
+        assert confirmed.status_code == 200
+        assert confirmed.json()["execution_ready"] is True
+        # A readiness change invalidates the confirmed window too.
+        change = owner.post(
+            "/api/v1/signals/readiness", json={"field_ref": "F1", "status": "NOT_READY"}
+        )
+        assert change.status_code == 200
+        rows = [w for w in _latest_windows(owner, "F1") if w["id"] == confirmed.json()["id"]]
+        assert rows and rows[0]["stale"]
+        assert rows[0]["execution_ready"] is False
+
+    def test_expired_confirmed_window_never_execution_ready_at_read(self, seeded_db, owner):
+        candidate = self._eligible_candidate(owner)
+        confirmed = self._confirm(owner, candidate)
+        assert confirmed.status_code == 200
+        clock.set_now(clock.utcnow() + dt.timedelta(hours=5))
+        rows = [w for w in _latest_windows(owner, "F1") if w["id"] == confirmed.json()["id"]]
+        assert rows
+        assert rows[0]["expired"] is True
+        assert rows[0]["execution_ready"] is False
+
+
+class TestReview01Task3UnifiedReadiness:
+    """Both readiness write paths share one lifecycle; refresh, ingest and
+    rule changes invalidate affected assessments; events carry meaningful
+    resource ids and honest origins."""
+
+    def _events(self, seeded_db, event_type):
+        return _domain_events(seeded_db, event_type)
+
+    def test_farm_readiness_path_shares_the_lifecycle(self, seeded_db, owner):
+        _refresh(owner)
+        ready = owner.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        assert ready.status_code == 200
+        _evaluate(owner, field_ref="F1", slot_minutes=30)
+        before = len(self._events(seeded_db, "farm.readiness.updated"))
+
+        # The P02 endpoint (farm/fields/{id}/readiness) — same lifecycle.
+        res = owner.post("/api/v1/farm/fields/F1/readiness", json={"status": "NOT_READY"})
+        assert res.status_code == 200, res.text[:400]
+
+        # Prior windows were invalidated by the P02 path as well.
+        rows = [w for w in _latest_windows(owner, "F1") if w["provenance"] == "FORECAST_CANDIDATE"]
+        assert rows and all(w["stale"] for w in rows)
+        assert all(w["stale_reason"] == "readiness_changed" for w in rows)
+
+        events = self._events(seeded_db, "farm.readiness.updated")
+        assert len(events) == before + 1
+        event = events[-1]
+        import json as _json
+
+        payload = _json.loads(event.payload_json)
+        # Meaningful resource identity: the readiness record id and its
+        # observation sequence — not a stale-window count.
+        assert event.resource_type == "crop_readiness"
+        assert event.resource_ref.startswith("read-")
+        assert event.resource_version >= 2  # second observation for F1
+        assert payload["field_ref"] == "F1"
+        assert payload["source_endpoint"] == "farm"
+        assert payload["stale_windows"] >= 1
+
+    def test_signals_readiness_path_emits_same_event_shape(self, seeded_db, owner):
+        res = owner.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["readiness_record_id"].startswith("read-")
+        assert body["readiness_sequence"] >= 1
+        events = self._events(seeded_db, "farm.readiness.updated")
+        assert events
+        event = events[-1]
+        assert event.resource_type == "crop_readiness"
+        assert event.resource_ref == body["readiness_record_id"]
+        assert event.resource_version == body["readiness_sequence"]
+
+    def test_refresh_invalidates_signal_based_windows_only(self, seeded_db, owner):
+        _refresh(owner)
+        owner.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        _evaluate(owner, field_ref="F1", slot_minutes=30)
+        hypo = owner.post(
+            "/api/v1/signals/windows/hypothetical",
+            json={
+                "field_ref": "F1",
+                "assumed_precip_probability": 0.10,
+                "assumed_readiness": "READY",
+                "start_at": (clock.utcnow() + dt.timedelta(hours=3)).isoformat(),
+                "end_at": (clock.utcnow() + dt.timedelta(hours=4)).isoformat(),
+            },
+        )
+        assert hypo.status_code == 200
+        hypo_id = hypo.json()["id"]
+
+        refresh = _refresh(owner)
+        assert refresh["invalidated_windows"] >= 1
+        rows = _latest_windows(owner, "F1")
+        candidates = [w for w in rows if w["provenance"] == "FORECAST_CANDIDATE"]
+        assert candidates and all(w["stale"] for w in candidates)
+        assert all(w["stale_reason"] == "signals_updated" for w in candidates)
+        # Hypothetical scenarios rest on manual assumptions: untouched.
+        hypo_rows = [w for w in rows if w["id"] == hypo_id]
+        assert hypo_rows and not hypo_rows[0]["stale"]
+
+    def test_public_ingest_invalidates_windows_in_public_mode(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        client.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        _evaluate(client, field_ref="F1", slot_minutes=30)
+        now = clock.utcnow()
+        ingest = client.post(
+            "/api/v1/signals/public/ingest",
+            json={
+                "source_name": "ECCC manual download",
+                "license": "Open Government Licence – Canada",
+                "records": [
+                    {
+                        "variable": "precip_probability",
+                        "value": 0.25,
+                        "unit": "fraction",
+                        "issued_at": (now - dt.timedelta(hours=2)).isoformat(),
+                        "valid_from": (now - dt.timedelta(hours=1)).isoformat(),
+                        "valid_to": now.isoformat(),
+                    }
+                ],
+            },
+        )
+        assert ingest.status_code == 200, ingest.text[:400]
+        assert ingest.json()["invalidated_windows"] >= 1
+        rows = [w for w in _latest_windows(client, "F1") if w["provenance"] == "FORECAST_CANDIDATE"]
+        assert rows and all(w["stale"] for w in rows)
+        assert all(w["stale_reason"] == "signals_updated" for w in rows)
+
+    def test_new_rule_version_invalidates_windows_of_that_rule(self, seeded_db, owner):
+        _refresh(owner)
+        owner.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        _evaluate(owner, field_ref="F1", slot_minutes=30)
+        create = owner.post(
+            "/api/v1/signals/rules",
+            json={
+                "rule_id": "DEMO_R1",
+                "version": 2,
+                "conditions": {"max_precip_probability": 0.25},
+            },
+        )
+        assert create.status_code == 200, create.text[:300]
+        assert create.json()["invalidated_windows"] >= 1
+        rows = [w for w in _latest_windows(owner, "F1") if w["rule_id"] == "DEMO_R1"]
+        assert rows and all(w["stale"] for w in rows)
+        assert all(w["stale_reason"] == "rule_updated" for w in rows)
+
+
+class TestReview01Task4PublicIngest:
+    """Probability units normalized before persistence; invalid values and
+    temporal relationships rejected; public data is real, honest and never
+    silently disposable; modes are consistent."""
+
+    def _ingest(self, client, record, **extra):
+        payload = {
+            "source_name": "ECCC manual download",
+            "license": "Open Government Licence – Canada",
+            "records": [record],
+        }
+        payload.update(extra)
+        return client.post("/api/v1/signals/public/ingest", json=payload)
+
+    def _record(self, **overrides):
+        now = clock.utcnow()
+        base = {
+            "variable": "precip_probability",
+            "value": 0.25,
+            "unit": "fraction",
+            "issued_at": (now - dt.timedelta(hours=2)).isoformat(),
+            "valid_from": (now - dt.timedelta(hours=1)).isoformat(),
+            "valid_to": (now + dt.timedelta(hours=1)).isoformat(),
+        }
+        base.update(overrides)
+        return base
+
+    def test_percent_unit_converted_to_normalized_fraction(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        res = self._ingest(client, self._record(value=25.0, unit="percent"))
+        assert res.status_code == 200, res.text[:400]
+        item = res.json()["items"][0]
+        assert item["value"] == 0.25
+        assert item["unit"] == "fraction"
+
+    def test_incompatible_precip_unit_rejected(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        res = self._ingest(client, self._record(unit="mm"))
+        assert res.status_code == 422
+        assert "fraction" in res.json()["error"]["message"]
+
+    def test_fraction_out_of_range_rejected(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        res = self._ingest(client, self._record(value=1.5, unit="fraction"))
+        assert res.status_code == 422
+
+    def test_percent_out_of_range_rejected(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        res = self._ingest(client, self._record(value=150.0, unit="percent"))
+        assert res.status_code == 422
+
+    def test_expires_before_valid_to_rejected(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        now = clock.utcnow()
+        res = self._ingest(
+            client,
+            self._record(expires_at=(now - dt.timedelta(hours=2)).isoformat()),
+        )
+        assert res.status_code == 422
+        assert "expires_at" in res.json()["error"]["message"]
+
+    def test_unknown_quality_rejected(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        res = self._ingest(client, self._record(quality="GARBAGE"))
+        assert res.status_code == 422
+
+    def test_future_issued_signal_is_not_current_evidence(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        res = self._ingest(
+            client,
+            self._record(
+                issued_at="2027-09-15T12:00:00Z",
+                valid_from="2027-09-15T14:00:00Z",
+                valid_to="2027-09-15T15:00:00Z",
+            ),
+        )
+        assert res.status_code == 200, res.text[:400]
+        current = client.get("/api/v1/signals/current").json()
+        precip = [i for i in current["items"] if i.get("variable") == "precip_probability"]
+        assert precip and precip[0]["state"] == "STALE"
+
+    def test_suspect_quality_excluded_from_decisions(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        res = self._ingest(client, self._record(value=0.25, quality="SUSPECT"))
+        assert res.status_code == 200, res.text[:400]
+        client.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        body = _evaluate(client, field_ref="F1", slot_minutes=30)
+        # The only available public signal is SUSPECT — decisions never
+        # consume it, so the evaluation honestly reports a missing signal.
+        assert not [g for g in body["slots"] if g["result"] == "ELIGIBLE"]
+
+    def test_ingested_public_rows_are_not_demo_disposable(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        res = self._ingest(client, self._record())
+        assert res.status_code == 200
+        factory = create_session_factory(database_url=seeded_db)
+        with factory() as session:
+            rows = list(
+                session.scalars(_sa_select(WeatherSignal).where(WeatherSignal.origin == "PUBLIC"))
+            )
+        assert rows
+        assert all(not row.demo for row in rows)
+
+    def test_ingest_event_is_public_not_synthetic(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        res = self._ingest(client, self._record())
+        assert res.status_code == 200
+        events = _domain_events(seeded_db, "signal.forecast.updated")
+        ingest_events = [e for e in events if e.origin == "PUBLIC"]
+        assert ingest_events
+        assert all(not e.demo for e in ingest_events)
+
+    def test_status_and_current_agree_on_the_configured_mode(self, seeded_db):
+        # The seeded source state row says SYNTHETIC; the CONFIGURED mode
+        # is authoritative everywhere (Task 4 consistency).
+        client = _client(seeded_db, signals_mode="UNAVAILABLE")
+        status = client.get("/api/v1/signals/status").json()
+        current = client.get("/api/v1/signals/current").json()
+        assert status["mode"] == "UNAVAILABLE"
+        assert current["mode"] == "UNAVAILABLE"
+
+
+class TestReview01Task5EvaluationPartitions:
+    """Invalid partitions are structured INSUFFICIENT_DATA results, never
+    HTTP 500s; lineage covers inline datasets too."""
+
+    def _run(self, client, records, train_count=None, test_count=None):
+        payload = {"source": "records", "records": records}
+        if train_count is not None:
+            payload["train_count"] = train_count
+        if test_count is not None:
+            payload["test_count"] = test_count
+        return client.post("/api/v1/signals/evaluation/run", json=payload)
+
+    @staticmethod
+    def _records(n: int) -> list[dict]:
+        return [
+            {
+                "event_time": f"2027-09-{d:02d}T14:00:00Z",
+                "issued_at": f"2027-09-{d:02d}T13:00:00Z",
+                "label": d % 2,
+            }
+            for d in range(1, n + 1)
+        ]
+
+    def test_partition_exceeding_dataset_is_structured_not_500(self, seeded_db, owner):
+        res = self._run(owner, self._records(6), train_count=4, test_count=3)
+        assert res.status_code == 200, res.text[:400]
+        body = res.json()
+        assert body["status"] == "INSUFFICIENT_DATA"
+        assert body["invalid_split"] is True
+        assert "exceed" in body["insufficient_reason"]
+        assert body["train_rate"] is None and body["brier"] is None
+
+    def test_equal_time_straddle_is_structured_not_500(self, seeded_db, owner):
+        records = self._records(4)  # Sept 1–4
+        records.append(
+            {  # duplicate of Sept 4 — a 4/2 split would straddle it
+                "event_time": "2027-09-04T14:00:00Z",
+                "issued_at": "2027-09-04T13:00:00Z",
+                "label": 1,
+            }
+        )
+        records.append(
+            {
+                "event_time": "2027-09-05T14:00:00Z",
+                "issued_at": "2027-09-05T13:00:00Z",
+                "label": 0,
+            }
+        )
+        res = self._run(owner, records, train_count=4, test_count=2)
+        assert res.status_code == 200, res.text[:400]
+        body = res.json()
+        assert body["status"] == "INSUFFICIENT_DATA"
+        assert body["invalid_split"] is True
+        assert "straddle" in body["insufficient_reason"]
+
+    def test_inline_lineage_carries_records_hash_and_model(self, seeded_db, owner):
+        res = self._run(owner, self._records(6), train_count=4, test_count=2)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "COMPLETED"
+        assert body["lineage"]["records_sha256"]
+        assert len(body["lineage"]["records_sha256"]) == 64
+        assert body["model"] == {"kind": "constant_empirical_rate", "version": 1}
+        assert body["split"]["train_until"] < body["split"]["holdout_from"]

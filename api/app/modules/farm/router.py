@@ -777,7 +777,13 @@ def record_readiness(
     _: None = Depends(verify_csrf),
 ) -> dict:
     """Record a human-confirmed readiness observation (CONTRACTS §2 —
-    readiness is confirmed or validated-rule based, never assumed)."""
+    readiness is confirmed or validated-rule based, never assumed).
+
+    Review-01 Task 3: this P02 endpoint shares the exact readiness
+    lifecycle with the P03 signals endpoint — one small shared function
+    records the observation, invalidates the field's prior window
+    assessments (stale, preserved, traceable) and emits the same
+    transactional farm.readiness.updated event."""
     _require_farm_org(ctx)
     check_permission(ctx, "farm.manage")
     if body.status not in READINESS_STATUSES:
@@ -794,30 +800,25 @@ def record_readiness(
             raise ApiError(404, "not_found", "Field not found.")
         field = row[0]
         observed = _parse_utc(body.observed_at, "observed_at") if body.observed_at else utcnow()
-        rec = CropReadiness(
-            id=str(uuid.uuid4()),
-            field_id=field.id,
-            org_id=ctx.org.id,
-            status=body.status,
-            observed_at=observed,
-            moisture_pct=body.moisture_pct,
-            notes=body.notes,
-            confirmed_by_user_id=ctx.user.id,
-            source="USER_CONFIRMED",
-            origin="DERIVED",
-            demo=_is_demo(request),
-        )
-        session.add(rec)
-        emit_domain_event(
+        # Imported here (not at module level) to keep the farm→signals
+        # dependency explicit and avoid an import cycle with
+        # signals/router.py, which reuses this module's helpers.
+        from ..signals.readiness import record_readiness_and_invalidate
+
+        outcome = record_readiness_and_invalidate(
             session,
             org_id=ctx.org.id,
-            event_type="farm.readiness.updated",
-            resource_type="field",
-            resource_ref=field.ref,
-            payload={"status": body.status},
+            field=field,
+            user_id=ctx.user.id,
+            status=body.status,
+            moisture_pct=body.moisture_pct,
+            notes=body.notes,
+            observed_at=observed,
+            demo=_is_demo(request),
+            source_endpoint="farm",
         )
         session.commit()
-        item = _readiness_item(rec)
+        item = _readiness_item(outcome["record"])
     return item
 
 

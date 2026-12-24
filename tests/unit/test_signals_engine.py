@@ -35,6 +35,7 @@ from api.app.modules.signals.engine import (
     HardClosure,
     RuleConfig,
     SignalSample,
+    WindowError,
     evaluate_hypothetical,
     evaluate_slot,
     evaluate_window,
@@ -393,3 +394,297 @@ class TestProvenanceConstants:
     def test_provenance_values_distinct(self):
         assert FORECAST_CANDIDATE != USER_CONFIRMED != HYPOTHETICAL
         assert SIGNAL_FRESH != SIGNAL_STALE != SIGNAL_MISSING != SIGNAL_MANUAL
+
+
+# ----------------------------------------------------------- review-01 ----
+# Regression tests for the P03 review-01 corrective tasks: each test
+# demonstrates a boundary or bypass that the pre-review engine got wrong.
+
+
+def _r1_rule(**overrides) -> RuleConfig:
+    base = {
+        "rule_id": "R1",
+        "version": 1,
+        "requires_confirmed_readiness": True,
+        "max_precip_probability": 0.30,
+        "freshness_required": True,
+    }
+    base.update(overrides)
+    return RuleConfig(**base)
+
+
+def _sig_at(start: str, end: str, *, issued: str, expires: str) -> SignalSample:
+    parse = lambda v: dt.datetime.fromisoformat(v.replace("Z", "+00:00"))  # noqa: E731
+    return SignalSample(
+        precip_probability=0.20,
+        unit="fraction",
+        issued_at=parse(issued),
+        valid_from=parse(start),
+        valid_to=parse(end),
+        expires_at=parse(expires),
+        source="synthetic fixture",
+    )
+
+
+class TestReview01EligibilityGates:
+    """Task 1: stale or missing REQUIRED signals and unknown readiness
+    never produce operational eligibility — including when a configurable
+    rule disables freshness checking."""
+
+    def test_missing_signal_with_freshness_disabled_is_unknown(self):
+        res = evaluate_slot(
+            slot_start=_fixture_signal().valid_from,
+            slot_end=_fixture_signal().valid_to,
+            now=CLOCK,
+            readiness_status="READY",
+            signal=None,
+            rule=_r1_rule(freshness_required=False),
+        )
+        assert res.result == "UNKNOWN"
+        assert "SIGNAL_MISSING" in res.reasons
+
+    def test_stale_signal_with_freshness_disabled_is_unknown(self):
+        # Signal exists but its validity does not cover the slot.
+        signal = _sig_at(
+            "2027-09-15T10:00:00Z",
+            "2027-09-15T11:00:00Z",
+            issued="2027-09-15T09:00:00Z",
+            expires="2027-09-15T12:00:00Z",
+        )
+        res = evaluate_slot(
+            slot_start=_fixture_signal().valid_from,
+            slot_end=_fixture_signal().valid_to,
+            now=CLOCK,
+            readiness_status="READY",
+            signal=signal,
+            rule=_r1_rule(freshness_required=False),
+        )
+        assert res.result == "UNKNOWN"
+        assert "SIGNAL_STALE" in res.reasons
+
+    def test_future_issued_signal_is_not_fresh_evidence(self):
+        # Issued AFTER the evaluation time — never current evidence.
+        signal = _sig_at(
+            "2027-09-15T14:00:00Z",
+            "2027-09-15T15:00:00Z",
+            issued="2027-09-15T14:30:00Z",
+            expires="2027-09-15T17:00:00Z",
+        )
+        res = evaluate_slot(
+            slot_start=_fixture_signal().valid_from,
+            slot_end=_fixture_signal().valid_to,
+            now=CLOCK,
+            readiness_status="READY",
+            signal=signal,
+            rule=_r1_rule(),
+        )
+        assert res.signal_state == SIGNAL_STALE
+        assert res.result == "UNKNOWN"
+
+    def test_partial_coverage_is_not_fresh(self):
+        # The slot extends beyond the signal's validity: overlap is not
+        # coverage (Task 1 — a signal must cover the complete slot).
+        res = evaluate_slot(
+            slot_start=_fixture_signal().valid_from,
+            slot_end=_fixture_signal().valid_to + dt.timedelta(minutes=30),
+            now=CLOCK,
+            readiness_status="READY",
+            signal=_fixture_signal(),
+            rule=_r1_rule(),
+        )
+        assert res.signal_state == SIGNAL_STALE
+        assert res.result == "UNKNOWN"
+        assert "SIGNAL_STALE" in res.reasons
+
+    def test_expiry_boundary_at_expires_time_is_stale(self):
+        # now == expires_at → stale (the same boundary the API uses).
+        res = evaluate_slot(
+            slot_start=_fixture_signal().valid_from,
+            slot_end=_fixture_signal().valid_to,
+            now=dt.datetime.fromisoformat("2027-09-15T16:00:00+00:00"),
+            readiness_status="READY",
+            signal=_fixture_signal(),
+            rule=_r1_rule(),
+        )
+        assert res.signal_state == SIGNAL_STALE
+        assert res.result == "UNKNOWN"
+
+    def test_unknown_readiness_with_confirmation_disabled_is_unknown(self):
+        # Disabling the confirmation requirement must not let unknown
+        # readiness grant harvest execution eligibility.
+        res = evaluate_slot(
+            slot_start=_fixture_signal().valid_from,
+            slot_end=_fixture_signal().valid_to,
+            now=CLOCK,
+            readiness_status="UNKNOWN",
+            signal=_fixture_signal(),
+            rule=_r1_rule(requires_confirmed_readiness=False),
+        )
+        assert res.result == "UNKNOWN"
+        assert "READINESS_UNKNOWN" in res.reasons
+
+    def test_signal_free_rule_can_be_eligible_without_signal(self):
+        # A rule that neither consumes the signal nor requires freshness
+        # (readiness-only) is not blocked by a missing signal — the
+        # eligibility then rests on readiness alone, and says so.
+        res = evaluate_slot(
+            slot_start=_fixture_signal().valid_from,
+            slot_end=_fixture_signal().valid_to,
+            now=CLOCK,
+            readiness_status="READY",
+            signal=None,
+            rule=_r1_rule(freshness_required=False, max_precip_probability=None),
+        )
+        assert res.result == "ELIGIBLE"
+        assert "SIGNAL_NOT_REQUIRED" in res.reasons
+
+
+class TestReview01WindowBoundaries:
+    """Task 1: final slot clipping, malformed windows and the documented
+    slot limit."""
+
+    def _kwargs(self):
+        return {
+            "now": CLOCK,
+            "readiness_status": "READY",
+            "signal": _fixture_signal(),
+            "rule": _r1_rule(),
+        }
+
+    def test_final_slot_clipped_to_window_end(self):
+        # 90 minutes at 60-minute slots → second slot clipped to 30 min.
+        start = _fixture_signal().valid_from
+        results = evaluate_window(
+            window_start=start,
+            window_end=start + dt.timedelta(minutes=90),
+            slot_minutes=60,
+            **self._kwargs(),
+        )
+        assert len(results) == 2
+        assert results[-1].slot_end == start + dt.timedelta(minutes=90)
+        assert results[-1].slot_end - results[-1].slot_start == dt.timedelta(minutes=30)
+
+    def test_too_many_slots_raises_window_error(self):
+        start = _fixture_signal().valid_from
+        with pytest.raises(WindowError, match="too large"):
+            evaluate_window(
+                window_start=start,
+                window_end=start + dt.timedelta(hours=481),
+                slot_minutes=60,
+                **self._kwargs(),
+            )
+
+    def test_malformed_window_raises_window_error(self):
+        start = _fixture_signal().valid_from
+        with pytest.raises(WindowError, match="precede"):
+            evaluate_window(
+                window_start=start,
+                window_end=start,
+                slot_minutes=60,
+                **self._kwargs(),
+            )
+        with pytest.raises(WindowError, match="positive"):
+            evaluate_window(
+                window_start=start,
+                window_end=start + dt.timedelta(minutes=60),
+                slot_minutes=0,
+                **self._kwargs(),
+            )
+
+    def test_rule_scope_matching(self):
+        assert _r1_rule(operation="HARVEST", crop_codes=["*"]).applies_to(
+            crop_code="CANOLA", operation="HARVEST"
+        )
+        assert not _r1_rule(operation="HARVEST").applies_to(crop_code="WHEAT", operation="SWATHING")
+        assert not _r1_rule(operation="HARVEST", crop_codes=["WHEAT"]).applies_to(
+            crop_code="CANOLA", operation="HARVEST"
+        )
+        assert _r1_rule(operation="HARVEST", crop_codes=["WHEAT", "CANOLA"]).applies_to(
+            crop_code="CANOLA", operation="HARVEST"
+        )
+
+    def test_signal_required_semantics(self):
+        # Freshness off cannot un-require a signal the rule consumes.
+        assert _r1_rule(freshness_required=False).signal_required() is True
+        # A rule that neither consumes the signal nor checks freshness
+        # does not require one.
+        assert (
+            _r1_rule(freshness_required=False, max_precip_probability=None).signal_required()
+            is False
+        )
+
+
+class TestReview01EvaluationPartitions:
+    """Task 5: disjoint, strictly chronological partitions with explicit
+    count validation — invalid partitions are structured results, never
+    unhandled errors."""
+
+    @staticmethod
+    def _records(times: list[str], labels: list[int] | None = None) -> list[dict]:
+        labels = labels or ([0, 1] * ((len(times) + 1) // 2))[: len(times)]
+        return [
+            {
+                "event_time": t,
+                "issued_at": t.replace("14:00", "13:00"),
+                "label": label,
+            }
+            for t, label in zip(times, labels, strict=True)
+        ]
+
+    def test_explicit_counts_exceeding_dataset_rejected(self):
+        records = self._records([f"2027-09-{d:02d}T14:00:00Z" for d in range(1, 7)])
+        with pytest.raises(evaluation.InvalidSplit, match="disjoint"):
+            evaluation.chronological_split(records, 4, 3)
+
+    def test_equal_time_straddle_rejected_for_explicit_counts(self):
+        records = self._records(
+            [
+                "2027-09-01T14:00:00Z",
+                "2027-09-02T14:00:00Z",
+                "2027-09-03T14:00:00Z",
+                "2027-09-04T14:00:00Z",
+                "2027-09-04T14:00:00Z",  # equal pair straddles a 4/2 split
+                "2027-09-05T14:00:00Z",
+            ]
+        )
+        with pytest.raises(evaluation.InvalidSplit, match="straddle"):
+            evaluation.chronological_split(records, 4, 2)
+
+    def test_run_baseline_invalid_partition_is_structured_not_raised(self):
+        records = self._records([f"2027-09-{d:02d}T14:00:00Z" for d in range(1, 7)])
+        out = evaluation.run_baseline(records, train_count=4, test_count=3)
+        assert out["status"] == "INSUFFICIENT_DATA"
+        assert out["invalid_split"] is True
+        assert out["train_rate"] is None and out["brier"] is None
+        assert "exceed" in out["insufficient_reason"]
+
+    def test_default_split_absorbs_equal_time_boundary(self):
+        records = self._records(
+            [
+                "2027-09-01T14:00:00Z",
+                "2027-09-02T14:00:00Z",
+                "2027-09-03T14:00:00Z",
+                "2027-09-03T14:00:00Z",  # boundary-equal pair
+                "2027-09-04T14:00:00Z",
+                "2027-09-05T14:00:00Z",
+            ]
+        )
+        train, test = evaluation.chronological_split(records)
+        if train and test:
+            assert max(r["event_time"] for r in train) < min(r["event_time"] for r in test)
+
+    def test_train_labels_precede_holdout_strictly(self):
+        records, _meta = load_baseline_fixture()
+        out = evaluation.run_baseline(records, source_label="fixture")
+        assert out["status"] == "COMPLETED"
+        train_times = list(out["split"]["train_event_times"])
+        test_times = list(out["split"]["test_event_times"])
+        assert max(train_times) < min(test_times)
+
+    def test_model_identity_and_split_bounds_persisted(self):
+        records, _meta = load_baseline_fixture()
+        out = evaluation.run_baseline(records, source_label="fixture")
+        assert out["model"] == {"kind": "constant_empirical_rate", "version": 1}
+        assert out["split"]["train_until"] == "2027-09-04T14:00:00+00:00"
+        assert out["split"]["holdout_from"] == "2027-09-05T14:00:00+00:00"
+        assert out["split"]["disjoint"] is True
