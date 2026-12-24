@@ -540,13 +540,15 @@ class TestUnmetReasonsAndSoftCost:
         assert "READINESS_NOT_CONFIRMED" in f1["reasons"]
         assert not [a for a in out["assignments"] if a["task_id"] == "F1"]
 
-    def test_capability_mismatch_means_resource_unavailable(self):
+    def test_capability_mismatch_names_the_blocking_constraint(self):
         case = fixture_case()
         case["tasks"][0]["required_capability"] = "SPRAY"
         snap = ps.normalize_case(case)
         out = solve(snap, time_limit_s=2.0)
         f1 = next(u for u in out["unmet"] if u["task_id"] == "F1")
-        assert "RESOURCE_UNAVAILABLE" in f1["reasons"]
+        # Review-01 Task 5: the structured reason names the actually
+        # identified blocking constraint, not a generic fallback.
+        assert "NO_CAPABLE_MACHINE" in f1["reasons"]
 
     def test_travel_setup_reduces_capacity(self):
         case = {

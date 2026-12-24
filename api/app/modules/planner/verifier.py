@@ -10,6 +10,10 @@ Pure functions over (snapshot, assignments) → verification record.
 
 from __future__ import annotations
 
+import math
+
+from .snapshot import slot_bounds
+
 # Violation codes (structured, stable API surface).
 V_SLOT_OUT_OF_RANGE = "SLOT_OUT_OF_HORIZON"
 V_TASK_NOT_ELIGIBLE = "TASK_NOT_ELIGIBLE_IN_SLOT"
@@ -32,6 +36,9 @@ V_DISRUPTION = "DISRUPTION_VIOLATION"
 V_STORAGE = "STORAGE_TONNES_EXCEEDED"
 V_HAUL = "HAUL_TONNES_EXCEEDED"
 V_UNKNOWN_FIELD = "ASSIGNMENT_FIELD_MISMATCH"
+V_NON_FINITE_AREA = "NON_FINITE_AREA"
+V_SLOT_TIME_MISMATCH = "SLOT_TIME_MISMATCH"
+V_CASE_NOT_OPERATIONAL = "CASE_SCENARIO_NOT_OPERATIONAL"
 
 
 def verify(snapshot: dict, assignments: list[dict]) -> dict:
@@ -49,6 +56,8 @@ def verify(snapshot: dict, assignments: list[dict]) -> dict:
     operators = {o["id"]: o for o in snapshot["operators"]}
     slot_minutes = snapshot["slot_minutes"]
     travel = snapshot.get("travel_setup_minutes")
+    # Canonical slot bounds, computed once for timestamp consistency checks.
+    bounds_by_slot = {b["slot"]: b for b in slot_bounds(snapshot)}
     # Conservative productive minutes per slot: travel/setup is deducted
     # from every assignment's capacity (documented rounding down).
     productive_minutes = slot_minutes if travel is None else max(0.0, slot_minutes - float(travel))
@@ -59,7 +68,7 @@ def verify(snapshot: dict, assignments: list[dict]) -> dict:
     violations: list[dict] = []
     booked: dict[tuple[str, int], str] = {}  # (machine_id, slot) -> task_id
     operator_booked: dict[tuple[str, int], str] = {}
-    field_slot: dict[tuple[str, int], str] = {}  # (task_id, slot) -> machine
+    field_slot: dict[tuple[str, int], str] = {}  # (field_ref, slot) -> (task, machine)
     operator_minutes: dict[str, float] = {}
     per_task_area: dict[str, float] = dict.fromkeys(tasks, 0.0)
     tonnes_total = 0.0
@@ -89,7 +98,17 @@ def verify(snapshot: dict, assignments: list[dict]) -> dict:
             violations.append(_v(V_OPERATOR_UNKNOWN, {"operator_id": a.get("operator_id")}))
             continue
         area = a.get("area_ac")
-        if not isinstance(area, (int, float)) or isinstance(area, bool) or area <= 0:
+        if not isinstance(area, (int, float)) or isinstance(area, bool):
+            violations.append(
+                _v(V_NONPOSITIVE_AREA, {"task_id": task["id"], "slot": slot, "area_ac": area})
+            )
+            continue
+        if not math.isfinite(area):
+            violations.append(
+                _v(V_NON_FINITE_AREA, {"task_id": task["id"], "slot": slot, "area_ac": area})
+            )
+            continue
+        if area <= 0:
             violations.append(
                 _v(V_NONPOSITIVE_AREA, {"task_id": task["id"], "slot": slot, "area_ac": area})
             )
@@ -98,6 +117,27 @@ def verify(snapshot: dict, assignments: list[dict]) -> dict:
             violations.append(
                 _v(V_TASK_NOT_READY, {"task_id": task["id"], "readiness": task["readiness"]})
             )
+        # Timestamps, when provided, must be the canonical slot bounds for
+        # the assignment's slot index (Task 2).
+        bounds = bounds_by_slot[slot]
+        for key, expected in (("slot_start", bounds["start"]), ("slot_end", bounds["end"])):
+            provided = a.get(key)
+            if provided is None:
+                continue
+            try:
+                provided_dt = _parse_ts(provided)
+            except (TypeError, ValueError):
+                violations.append(
+                    _v(V_SLOT_TIME_MISMATCH, {"task_id": task["id"], "slot": slot, key: provided})
+                )
+            else:
+                if provided_dt != expected:
+                    violations.append(
+                        _v(
+                            V_SLOT_TIME_MISMATCH,
+                            {"task_id": task["id"], "slot": slot, key: provided},
+                        )
+                    )
         if slot not in task["eligible_slots"]:
             violations.append(_v(V_TASK_NOT_ELIGIBLE, {"task_id": task["id"], "slot": slot}))
         if task.get("field_ref") and a.get("field_ref") not in (None, task["field_ref"]):
@@ -155,22 +195,26 @@ def verify(snapshot: dict, assignments: list[dict]) -> dict:
             )
         else:
             operator_booked[o_key] = task["id"]
-        f_key = (task["id"], slot)
+        # Field-level conflict: the booking key is the FIELD, not the
+        # task — two distinct tasks on one field may not have two machines
+        # in the same slot (Task 2).
+        f_key = (task["field_ref"], slot)
         if f_key in field_slot:
             violations.append(
                 _v(
                     V_FIELD_SLOT_DOUBLE_MACHINE,
                     {
-                        "task_id": task["id"],
+                        "field_ref": task["field_ref"],
                         "slot": slot,
-                        "machines": [field_slot[f_key], machine["id"]],
+                        "tasks": [field_slot[f_key][0], task["id"]],
+                        "machines": [field_slot[f_key][1], machine["id"]],
                     },
                 )
             )
         else:
-            field_slot[f_key] = machine["id"]
+            field_slot[f_key] = (task["id"], machine["id"])
 
-        capacity = round(machine["rate_ac_per_h"] * productive_minutes / 60.0, 2)
+        capacity = math.floor(machine["rate_ac_per_h"] * productive_minutes / 60.0 * 100) / 100
         if area > capacity + 1e-9:
             violations.append(
                 _v(
@@ -241,14 +285,21 @@ def verify(snapshot: dict, assignments: list[dict]) -> dict:
     verified = not violations
     unknowns = list(snapshot.get("unknowns", []))
     not_ready = [t["id"] for t in snapshot["tasks"] if t["readiness"] != "READY"]
-    execution_ready = (
-        verified
-        and not unknowns
-        and not not_ready
-        and bool(assignments)
-        and snapshot.get("source") in ("FARM_DATA", "CASE")
-    )
-    blocking = unknowns + ([f"READINESS_NOT_CONFIRMED:{t}" for t in not_ready] if not_ready else [])
+    # Operational readiness exists ONLY for live farm data: a fully
+    # specified synthetic CASE scenario demonstrates VERIFIED FEASIBILITY,
+    # never a real operationally ready farm plan (Task 3). A replan with
+    # hypothetical typed changes (readiness/window overrides, unverified
+    # replacement resources) is a scenario, not an operational candidate.
+    scenario_assumptions = snapshot.get("provenance", {}).get("scenario_assumptions") or []
+    is_live = snapshot.get("source") == "FARM_DATA" and not scenario_assumptions
+    execution_ready = bool(verified and not unknowns and not not_ready and assignments and is_live)
+    blocking = list(unknowns)
+    if snapshot.get("source") == "CASE":
+        blocking.append(V_CASE_NOT_OPERATIONAL)
+    if scenario_assumptions:
+        blocking.append("HYPOTHETICAL_CHANGES_APPLIED:" + ",".join(sorted(scenario_assumptions)))
+    if not_ready:
+        blocking.extend(f"READINESS_NOT_CONFIRMED:{t}" for t in not_ready)
     return {
         "verified": verified,
         "violations": violations,
@@ -270,3 +321,9 @@ def verify(snapshot: dict, assignments: list[dict]) -> dict:
 
 def _v(code: str, detail: dict) -> dict:
     return {"code": code, "detail": detail}
+
+
+def _parse_ts(value):
+    import datetime as dt
+
+    return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))

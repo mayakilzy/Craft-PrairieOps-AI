@@ -123,13 +123,14 @@ expect "t03-unmet-0" "$GEN3" '"unmet_ac":0.0'
 expect "t03-verified-no-duplicates" "$GEN3" '"verified":true'
 
 note "T04 — invalid inputs rejected structurally; honest unmet otherwise"
-NEG_RATE=$(post "$JAR_A" "$BASE" /api/v1/plans/generate '{"source":"CASE","case":{"horizon_start":"2027-09-15T14:00:00Z","slot_count":2,"tasks":[{"id":"F1","remaining_area_ac":40}],"machines":[{"id":"C1","rate_ac_per_h":-5,"available_slots":[0,1]}],"operators":[{"id":"O1","available_slots":[0,1],"max_scheduled_hours":4}]}}')
+NEG_RATE=$(post "$JAR_A" "$BASE" /api/v1/plans/generate '{"source":"CASE","case":{"horizon_start":"2027-09-15T14:00:00Z","slot_count":2,"tasks":[{"id":"F1","remaining_area_ac":40,"eligible_slots":[0,1],"required_capability":"HARVEST"}],"machines":[{"id":"C1","capabilities":["HARVEST"],"rate_ac_per_h":-5,"available_slots":[0,1]}],"operators":[{"id":"O1","capabilities":["HARVEST"],"available_slots":[0,1],"max_scheduled_hours":4}]}}')
 expect "t04-negative-rate-rejected" "$NEG_RATE" '"code":"invalid_input"'
+expect "t04-negative-rate-is-the-specific-defect" "$NEG_RATE" 'rate_ac_per_h must be positive'
 UNREADY=$(post "$JAR_A" "$BASE" /api/v1/plans/generate '{"source":"CASE","case":{"horizon_start":"2027-09-15T14:00:00Z","slot_count":2,"tasks":[{"id":"F1","remaining_area_ac":40,"readiness":"NOT_READY","eligible_slots":[0,1]}],"machines":[{"id":"C1","capabilities":["HARVEST"],"rate_ac_per_h":40,"available_slots":[0,1]}],"operators":[{"id":"O1","capabilities":["HARVEST"],"available_slots":[0,1],"max_scheduled_hours":4}]}}')
 expect "t04-unready-field-honest-unmet" "$UNREADY" 'READINESS_NOT_CONFIRMED'
 expect "t04-unready-no-work" "$UNREADY" '"fulfilled_ac":0.0'
 NO_MATCH_OP=$(post "$JAR_A" "$BASE" /api/v1/plans/generate '{"source":"CASE","case":{"horizon_start":"2027-09-15T14:00:00Z","slot_count":2,"tasks":[{"id":"F1","remaining_area_ac":40,"required_capability":"SPRAY","eligible_slots":[0,1]}],"machines":[{"id":"C1","capabilities":["HARVEST"],"rate_ac_per_h":40,"available_slots":[0,1]}],"operators":[{"id":"O1","capabilities":["HARVEST"],"available_slots":[0,1],"max_scheduled_hours":4}]}}')
-expect "t04-no-matching-operator-unmet" "$NO_MATCH_OP" 'RESOURCE_UNAVAILABLE'
+expect "t04-no-matching-operator-unmet" "$NO_MATCH_OP" 'NO_CAPABLE_MACHINE'
 BAD_SLOTS=$(post "$JAR_A" "$BASE" /api/v1/plans/generate '{"source":"CASE","case":{"horizon_start":"2027-09-15T14:00:00Z","slot_count":2,"tasks":[{"id":"F1","remaining_area_ac":40,"eligible_slots":[5]}],"machines":[{"id":"C1","capabilities":["HARVEST"],"rate_ac_per_h":40,"available_slots":[0,1]}],"operators":[{"id":"O1","capabilities":["HARVEST"],"available_slots":[0,1],"max_scheduled_hours":4}]}}')
 expect "t04-invalid-window-rejected" "$BAD_SLOTS" '"code":"invalid_input"'
 

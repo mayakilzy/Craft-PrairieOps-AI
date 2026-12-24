@@ -25,7 +25,7 @@ from ...errors import ApiError
 from ..farm.events import emit_domain_event
 from ..farm.router import _is_demo, _require_farm_org
 from .engine import DEFAULT_MAX_ITERATIONS, DEFAULT_TIME_LIMIT_S, solve
-from .lifecycle import detect_outdated, diff_plans, fork_snapshot
+from .lifecycle import detect_outdated, diff_plans, fork_snapshot, reconcile_with_live
 from .models import PlanResult, PlanSnapshot
 from .snapshot import SnapshotInvalid, build_farm_snapshot, normalize_case
 
@@ -91,6 +91,7 @@ def _plan_row(
     detail: bool = False,
 ) -> dict:
     result = json.loads(plan.result_json)
+    outdated = plan.outdated or bool(outdated_reasons)
     out = {
         "id": plan.id,
         "snapshot_id": snap.id,
@@ -99,7 +100,7 @@ def _plan_row(
         "status": plan.status,
         "created_at": as_utc(plan.created_at).isoformat(),
         "parent_plan_id": plan.parent_plan_id,
-        "outdated": plan.outdated or bool(outdated_reasons),
+        "outdated": outdated,
         "outdated_reasons": outdated_reasons
         if outdated_reasons is not None
         else ([plan.outdated_reason] if plan.outdated_reason else []),
@@ -109,7 +110,10 @@ def _plan_row(
         "objective": result["objective"],
         "solver": result["solver"],
         "verification": result["verification"],
-        "execution_ready": plan.execution_ready,
+        # EFFECTIVE operational readiness (review-01 Task 4): an outdated
+        # or expired plan never reports unqualified execution readiness.
+        "execution_ready": bool(plan.execution_ready) and not outdated,
+        "execution_ready_suppressed_by_outdated": outdated and bool(plan.execution_ready),
         "blocking": result["blocking"],
         "unknowns": snapshot_json.get("unknowns", []),
         "horizon": {
@@ -125,6 +129,7 @@ def _plan_row(
         out["unmet"] = result["unmet"]
         out["assumptions"] = snapshot_json.get("assumptions", {})
         out["provenance"] = snapshot_json.get("provenance", {})
+        out["skipped_tasks"] = snapshot_json.get("skipped_tasks", [])
         out["baseline_summary"] = {
             "totals": result["baseline"]["totals"],
             "unmet": result["baseline"]["unmet"],
@@ -383,6 +388,7 @@ def replan_plan(
     check_permission(ctx, "farm.manage")
     _require_farm_org(ctx)
     factory = request.app.state.session_factory
+    settings = request.app.state.settings
     demo = _is_demo(request)
     with factory() as session:
         plan, snap = _load_plan(session, ctx.org.id, plan_id)
@@ -396,7 +402,21 @@ def replan_plan(
                 "performed work or replacement resources).",
             )
         try:
-            fork = fork_snapshot(original_snapshot, changes)
+            if original_snapshot.get("source") == "FARM_DATA":
+                # Review-01 Task 4: reconcile with the LIVE farm — current
+                # P02 remaining acreage and availability, revalidated P03
+                # windows, elapsed slots excluded; performed acreage that
+                # P02 already recorded is never subtracted twice.
+                fork = reconcile_with_live(
+                    session,
+                    original_snapshot,
+                    changes,
+                    signals_mode=settings.signals_mode,
+                )
+            else:
+                # CASE scenarios (reference fixtures, what-if analysis)
+                # keep the pure immutable fork.
+                fork = fork_snapshot(original_snapshot, changes)
         except SnapshotInvalid as exc:
             raise _invalid(exc) from None
         result = solve(fork, time_limit_s=body.time_limit_s, max_iterations=body.max_iterations)
