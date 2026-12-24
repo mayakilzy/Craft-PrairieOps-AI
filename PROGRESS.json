@@ -201,9 +201,16 @@
     {
       "id": "P04",
       "name": "Harvest optimization",
-      "state": "READY_FOR_REVIEW",
-      "approval": null,
-      "revision": "15f565e",
+      "state": "APPROVED_MERGED",
+      "approval": {
+        "decision": "CONDITIONAL APPROVAL → APPROVED/MERGED",
+        "date": "2026-12-24",
+        "reviewed_implementation": "15f565e",
+        "maintenance_commit": "0a68853",
+        "merge_commit": "cbe4867",
+        "conditions": "verify_phase P04 exit 0, 10/10 steps at maintenance and merged commits; 550 tests; acceptance 52/52; +20 maintenance regressions"
+      },
+      "revision": "cbe4867",
       "evidence": {
         "report": "docs/reports/P04_2026-12-24.md",
         "review01_report": "docs/reports/P04_REVIEW-01_2026-12-24.md",
@@ -214,7 +221,11 @@
           "docs/reports/assets_p04/planner_replan_diff_desktop.png",
           "docs/reports/assets_p04/planner_mobile.png"
         ],
-        "tests_passed": 530
+        "tests_passed": 550,
+        "maintenance_report": "docs/reports/P04_MAINTENANCE_2026-12-24.md",
+        "verify_output_maintenance": "docs/reports/assets_p04/verify_output_maintenance.txt",
+        "verify_output_merged": "docs/reports/assets_p04/verify_output_merged.txt",
+        "acceptance_output_maintenance": "docs/reports/assets_p04/acceptance_output_maintenance.txt"
       },
       "branch": "p04-harvest-optimizer",
       "started": "2026-12-24",
@@ -233,7 +244,7 @@
     {
       "id": "P05",
       "name": "Economics and simulation",
-      "state": "NOT_STARTED",
+      "state": "IN_PROGRESS",
       "approval": null,
       "revision": null,
       "evidence": null
