@@ -130,9 +130,17 @@
     {
       "id": "P03",
       "name": "Signals and prediction",
-      "state": "READY_FOR_REVIEW",
-      "approval": null,
-      "revision": "ae8845d",
+      "state": "MERGED",
+      "approval": {
+        "approved_by": "Ayman (owner) on ChatGPT's independent review",
+        "date": "2026-12-24",
+        "decision": "CONDITIONALLY_APPROVED (review-02 accepted at 423 tests / 9-9 verify steps) → pre-merge maintenance passed → APPROVED and MERGED",
+        "tested_revision": "ae8845d",
+        "maintenance_revision": "7c262c8",
+        "merge_revision": "0979753",
+        "record": "docs/reports/P03_APPROVAL_2026-12-24.md"
+      },
+      "revision": "7c262c8",
       "branch": "p03-signals",
       "started": "2026-12-23",
       "scope": [
@@ -160,13 +168,25 @@
           "corrective_note": "operational rule version lifecycle, atomic confirmation + legacy window safety, source mode and operational evidence, remaining temporal evaluation leakage",
           "corrective_revision": "ae8845d",
           "evidence": "docs/reports/P03_REVIEW-02_2026-12-24.md"
+        },
+        {
+          "iteration": 3,
+          "date": "2026-12-24",
+          "reviewer": "ChatGPT (conditional approval)",
+          "decision": "CONDITIONALLY_APPROVED — two pre-merge maintenance cases",
+          "tasks": 2,
+          "corrective_note": "legacy multi-active rule versions (authoritative version guard), unresolved signal provenance (fail closed) + confirmation/listing basis agreement",
+          "corrective_revision": "7c262c8",
+          "evidence": "docs/reports/P03_APPROVAL_2026-12-24.md"
         }
       ],
       "evidence": {
         "report": "docs/reports/P03_2026-12-23.md",
         "review01_report": "docs/reports/P03_REVIEW-01_2026-12-24.md",
         "review02_report": "docs/reports/P03_REVIEW-02_2026-12-24.md",
-        "verify_output": "docs/reports/assets_p03/verify_output_review02.txt",
+        "approval_record": "docs/reports/P03_APPROVAL_2026-12-24.md",
+        "verify_output": "docs/reports/assets_p03/verify_output_merged.txt",
+        "verify_output_maintenance": "docs/reports/assets_p03/verify_output_maintenance.txt",
         "acceptance_output": "docs/reports/assets_p03/acceptance_output_review02.txt",
         "screenshots": [
           "docs/reports/assets_p03/signals_weather_crop_desktop.png",
@@ -174,8 +194,8 @@
           "docs/reports/assets_p03/signals_confirmed_desktop.png",
           "docs/reports/assets_p03/signals_weather_crop_mobile.png"
         ],
-        "tests_passed": 423,
-        "acceptance_checks": "P01 35/35 + P02 72/72 + P03 37/37 PASS (review-02 run: 9/9 verify steps)"
+        "tests_passed": 431,
+        "acceptance_checks": "P01 35/35 + P02 72/72 + P03 37/37 PASS (maintenance run 7c262c8 and merged-main run 0979753: 9/9 verify steps)"
       }
     },
     {

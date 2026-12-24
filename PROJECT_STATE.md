@@ -1,11 +1,41 @@
 # Live project state
 
 **Package version:** 0.1.0 (implementation)
-**Active phase:** P03 — climate and crop signals (READY_FOR_REVIEW after review-02 final corrections, branch `p03-signals`, tested commit `ae8845d`)
-**Status:** P00 + P01 + P02 APPROVED and merged (`main` = `ac21c38`, P02 merge `b5b4351`); P03 implemented, review-01 + review-02 corrections applied, awaiting owner final review
-**Last approved phase:** P02 (approved by Ayman 2026-12-23; approval record docs/reports/P02_APPROVAL_2026-12-23.md)
-**P03 review-02 verification:** `python scripts/verify_phase.py P03` → exit 0, **9/9 steps, 423 tests passed** (125 unit, 266 integration, 32 UI; +25 review-02 regressions), acceptance P01 35/35 + P02 72/72 + **P03 37/37 PASS**
-**Next:** owner final review of P03 review-02 (docs/reports/P03_REVIEW-02_2026-12-24.md) → approval → merge into `main` → P04 (optimization / harvest planning)
+**Active phase:** P04 — harvest constraint planner (in preparation on `p04-harvest-optimizer` from the approved main baseline)
+**Status:** P00 + P01 + P02 + P03 APPROVED and MERGED (`main` = `0979753`, P03 merge commit; tested P03 implementation `ae8845d`, pre-merge maintenance `7c262c8`)
+**Last approved phase:** P03 (approved by Ayman 2026-12-24 on ChatGPT's conditional review; approval record docs/reports/P03_APPROVAL_2026-12-24.md)
+**P03 approval verification:** `python scripts/verify_phase.py P03` on the maintenance commit `7c262c8` AND on merged `main` (`0979753`) → exit 0, **9/9 steps, 431 tests passed** (129 unit, 266 integration, 32 UI), acceptance P01 35/35 + P02 72/72 + P03 37/37 PASS
+**Next:** implement P04 (Harvest Constraint Planner) on `p04-harvest-optimizer` per master-plan/phases/P04_HARVEST_OPTIMIZER.md — snapshots, greedy baseline, improvement engine, independent verifier, replanning, farm portal
+
+## P03 approval record (2026-12-24)
+
+P03 (climate and crop signals, readiness and prediction) is APPROVED and
+MERGED into `main` (merge commit `0979753`, branch history preserved —
+no fast-forward, no force-push):
+
+- Tested review-02 implementation: `ae8845d` (423 tests, 9/9 verify steps
+  — ChatGPT's independent review accepted all four corrective tasks).
+- Conditional approval: two pre-merge maintenance cases, both fixed at
+  `7c262c8` (431 tests, 9/9 verify steps):
+  1. **Authoritative rule version** — databases from earlier P03
+     revisions may hold several active versions of one rule id; only the
+     highest active version can now grant operational eligibility or
+     confirmation (evaluation with an explicit older-but-active version →
+     422 rule_not_active; confirmation under it → 422 naming the
+     authoritative version; historical rows and org isolation preserved;
+     creating a new version re-establishes the single-active invariant).
+  2. **Unresolved signal provenance** — eligibility distinguishes a
+     genuinely signal-independent readiness-only window (signal_id NULL,
+     mode-independent) from a signal-dependent row whose origin could not
+     be resolved (fails CLOSED with reason signal_origin_unresolved); the
+     confirmed row records the actual revalidated signal basis so the
+     confirmation response and later listings agree by construction.
+- Merged-baseline cumulative verification: 9/9 steps, 431 tests, all
+  acceptance scenarios P01–P03 green (logs:
+  docs/reports/assets_p03/verify_output_maintenance.txt,
+  verify_output_merged.txt).
+- Approval evidence published to repo-info under
+  `Craft-PrairieOps-AI/P03/approval/`.
 
 ## P03 review-02 final corrections (2026-12-24)
 
@@ -280,18 +310,20 @@ requests, and demo isolation (persona login + demo routes disabled outside demo 
 
 - `python scripts/verify_phase.py P03` → exit 0, **9/9 steps** (backend
   lint/format, web typecheck/lint/build, tests, acceptance-p01/p02/p03),
-  **423 tests passed** (125 unit, 266 integration, 32 UI) at tested commit
-  `ae8845d` — log docs/reports/assets_p03/verify_output_review02.txt.
+  **431 tests passed** (129 unit, 266 integration, 32 UI) at the merged
+  main baseline `0979753` (maintenance commit `7c262c8` verified
+  identically) — logs docs/reports/assets_p03/
+  verify_output_maintenance.txt and verify_output_merged.txt.
 - `bash scripts/acceptance_p03.sh` → **P03 ACCEPTANCE: ALL CHECKS PASSED**
   (T01–T06), output at docs/reports/assets_p03/acceptance_output_review02.txt.
 - `bash scripts/acceptance_p01.sh` → 35/35 PASS; `bash
   scripts/acceptance_p02.sh` → 72/72 PASS (cumulative regression, re-run
   inside verify_phase).
 - Upgrade path exercised by every integration test through `p03_0007`
-  (no new migration in review-02; legacy rows are handled by an effective
-  eligibility guard).
+  (no new migration in review-02 or the pre-merge maintenance; legacy
+  rows are handled by effective eligibility guards).
 - Evidence: docs/reports/P03_2026-12-23.md + P03_REVIEW-01 +
-  P03_REVIEW-02 reports, logs and screenshots in
+  P03_REVIEW-02 + P03_APPROVAL records, logs and screenshots in
   docs/reports/assets_p03/, all prior evidence preserved.
 
 ## Known blockers / honest limits

@@ -6,9 +6,9 @@ the **implementation**; the product specification lives unchanged in
 [`master-plan/`](master-plan/README.md) — start there for scope, phases and
 contracts.
 
-**Status:** P03 — Climate and crop signals, readiness and prediction
-(review-01 corrective iteration applied, READY_FOR_REVIEW on `p03-signals`;
-P00–P02 approved and merged into `main`).
+**Status:** P04 — Harvest constraint planner (in development on
+`p04-harvest-optimizer`); P00–P03 approved and merged into `main`
+(P03 tested `ae8845d`, maintenance `7c262c8`, merge `0979753`).
 All data in this environment is SYNTHETIC demo data.
 
 ## Stack (pinned at P01)
