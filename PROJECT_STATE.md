@@ -1,11 +1,43 @@
 # Live project state
 
 **Package version:** 0.1.0 (implementation)
-**Active phase:** P02 — Farm digital twin (READY_FOR_REVIEW after corrective iteration review-01, branch `p02-farm-digital-twin`)
-**Status:** P00 + P01 APPROVED (merged `main` = `8eb7aa2` baseline with maintenance); P02 implemented + review-01 corrections, awaiting owner re-review
-**Last approved phase:** P01 (approved by Ayman, owner, 2026-12-23 — merged at `7c3a7de`, see PROGRESS.json)
-**P02 verification (review-02):** `python scripts/verify_phase.py P02` → exit 0, **8/8 steps, 289 tests passed** (66 unit, 194 integration, 29 UI, incl. forward-migration from p02_0004), acceptance P01 35/35 + **P02 72/72 PASS**. (Review-01 count corrected: 59/189/29 = 277.)
-**Next:** owner review of P03 (docs/reports/P03_2026-12-23.md) → approval → merge into `main` → P04 (optimization / harvest planning)
+**Active phase:** P03 — climate and crop signals (READY_FOR_REVIEW after review-01 corrective iteration, branch `p03-signals`, tested commit `c7e971a`)
+**Status:** P00 + P01 + P02 APPROVED and merged (`main` = `ac21c38`, P02 merge `b5b4351`); P03 implemented, review-01 corrections applied, awaiting owner re-review
+**Last approved phase:** P02 (approved by Ayman 2026-12-23; approval record docs/reports/P02_APPROVAL_2026-12-23.md)
+**P03 review-01 verification:** `python scripts/verify_phase.py P03` → exit 0, **9/9 steps, 398 tests passed** (111 unit, 255 integration, 32 UI; +53 review-01 regressions), acceptance P01 35/35 + P02 72/72 + **P03 37/37 PASS**
+**Next:** owner re-review of P03 review-01 (docs/reports/P03_REVIEW-01_2026-12-24.md) → approval → merge into `main` → P04 (optimization / harvest planning)
+
+## P03 review-01 corrections (2026-12-24)
+
+All six review tasks fixed on the same branch, no history rewrite:
+1. **Eligibility/temporal coverage:** stale/missing REQUIRED signals and unknown
+   readiness never grant eligibility (freshness flag cannot bypass); full-slot
+   signal coverage (overlap insufficient); future-issued signals never fresh;
+   expiry boundary unified (>=); final slot clipped to the window end;
+   documented slot limit (480) with structured 422s; rule crop/operation
+   scope enforced at evaluation, confirmation and hypothetical.
+2. **Authoritative confirmation:** confirm targets one stored assessment id +
+   expected state version, revalidates current inputs with the original rule,
+   rejects stale/expired/unknown/ineligible/hypothetical/hard-closed
+   assessments, records confirming user/time/source (migration p03_0007),
+   marks the source candidate superseded; effective execution-ready gates on
+   stale + time-expiry at read (API and UI).
+3. **Unified readiness lifecycle:** signals/readiness.py shared by the P02
+   farm endpoint and the P03 signals endpoint (invalidation + consistent
+   farm.readiness.updated events with the readiness record id and observation
+   sequence); refresh, public ingest and new rule versions invalidate
+   affected assessments; event origin/demo labels honest (public ingest is
+   PUBLIC/non-demo).
+4. **Public ingest normalization:** probability units normalized (fraction
+   stored, percent converted), temporal relationships validated (expires ≥
+   valid_to), quality vocabulary; decision paths consume only OK/GOOD/
+   CORRECTED signals; configured mode authoritative in /status and /current;
+   ingested rows are real PUBLIC data (demo flag off — reset fails closed).
+5. **Evaluation gaps:** partitions disjoint + strictly chronological with
+   count validation; equal-time records never straddle the train/holdout
+   boundary; invalid partitions are structured INSUFFICIENT_DATA results,
+   never 500s; model identity and inline-records sha256 lineage; the fixture
+   still computes 0.5 / 0.25 / 4 / 2.
 
 ## P03 — climate and crop signals, readiness and prediction (2026-12-23, READY_FOR_REVIEW)
 
@@ -212,17 +244,20 @@ requests, and demo isolation (persona login + demo routes disabled outside demo 
 
 ## Latest validation
 
-- `python scripts/verify_phase.py P02` → exit 0, 8/8 steps (backend lint/format,
-  web typecheck/lint/build, tests, acceptance-p01, acceptance-p02),
-  **277 tests passed** (30 unit, 189 integration, 29 UI).
-- `bash scripts/acceptance_p02.sh` → **66/66 PASS** against a live server
-  (T01–T06 + the 16 review-01 evidence checks), output at
-  docs/reports/assets_p02/acceptance_output_review01.txt.
-- `bash scripts/acceptance_p01.sh` → 35/35 PASS (cumulative regression).
-- Upgrade path verified on a real p01_0002 database (legacy rows + grant) →
-  p01_0003 → p02_0004 including the computed-acreage backfill.
-- Evidence: docs/reports/P02_2026-12-23.md, screenshots (desktop + mobile) in
-  docs/reports/assets_p02/, all prior P00/P01 evidence preserved.
+- `python scripts/verify_phase.py P03` → exit 0, **9/9 steps** (backend
+  lint/format, web typecheck/lint/build, tests, acceptance-p01/p02/p03),
+  **398 tests passed** (111 unit, 255 integration, 32 UI) at tested commit
+  `c7e971a` — log docs/reports/assets_p03/verify_output_review01.txt.
+- `bash scripts/acceptance_p03.sh` → **P03 ACCEPTANCE: ALL CHECKS PASSED**
+  (T01–T06), output at docs/reports/assets_p03/acceptance_output_review01.txt.
+- `bash scripts/acceptance_p01.sh` → 35/35 PASS; `bash
+  scripts/acceptance_p02.sh` → 72/72 PASS (cumulative regression, re-run
+  inside verify_phase).
+- Upgrade path exercised by every integration test through `p03_0007`
+  (forward-only, nullable confirmation columns; no existing column changes).
+- Evidence: docs/reports/P03_2026-12-23.md + docs/reports/
+  P03_REVIEW-01_2026-12-24.md, screenshots (desktop + confirm-flow + mobile)
+  in docs/reports/assets_p03/, all prior evidence preserved.
 
 ## Known blockers / honest limits
 
@@ -233,10 +268,12 @@ requests, and demo isolation (persona login + demo routes disabled outside demo 
 - request_summary/field_summary field split and the PENDING-scope withholding in the
   received listing are documented interpretations — adjustable on reviewer feedback.
 - No field data, live OEM access, production agronomy calibration or partners assumed.
-- P02: the map is a local vector rendering (no basemap tiles by design — offline
-  first); readiness windows/rule engine, forecasts and planning are P03/P04 scope;
-  the demo fixture leaves storage/transport intentionally unconstrained; domain
-  events are recorded but not yet consumed (planner arrives in P04).
+- P03: no live public connector (ECCC MSC GeoMet documented as candidate; manual
+  ingest is the authorized offline path); refresh invalidation is org-wide (coarse,
+  documented); the evaluation demonstrates pipeline mechanics on synthetic labels,
+  not agronomic validity; the remaining Dependabot alert (#1, moderate) is a
+  maintenance follow-up — local pip-audit/npm audit clean.
+- Domain events are recorded but not yet consumed (planner arrives in P04).
 
 ## Navigation
 

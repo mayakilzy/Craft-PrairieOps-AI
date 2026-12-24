@@ -6,7 +6,9 @@ the **implementation**; the product specification lives unchanged in
 [`master-plan/`](master-plan/README.md) — start there for scope, phases and
 contracts.
 
-**Status:** P01 — Identity, governance, consent and audit (in review).
+**Status:** P03 — Climate and crop signals, readiness and prediction
+(review-01 corrective iteration applied, READY_FOR_REVIEW on `p03-signals`;
+P00–P02 approved and merged into `main`).
 All data in this environment is SYNTHETIC demo data.
 
 ## Stack (pinned at P01)
@@ -65,14 +67,14 @@ route (login answers `demo_disabled`).
 | Apply DB migrations | `alembic upgrade head` |
 | Seed demo data (idempotent, re-run safe) | `python scripts/seed.py` |
 | Start app (API + built web) | `bash scripts/dev.sh` |
-| **Phase verification (CI, all checks)** | `python scripts/verify_phase.py P01` |
+| **Phase verification (CI, all checks)** | `python scripts/verify_phase.py P03` |
 | Reset demo data (guarded: demo DB only) | `python scripts/reset_demo.py` |
 | Backend lint / format | `ruff check api tests scripts migrations` · `ruff format …` |
 | Web typecheck / lint / build | `cd web && npm run typecheck` · `npm run lint` · `npm run build` |
 | All tests | `python -m pytest tests` |
 | UI smoke only (needs `web/dist`) | `python -m pytest tests/ui` |
-| P00 / P01 acceptance evidence run | `bash scripts/acceptance_p00.sh` · `bash scripts/acceptance_p01.sh` |
-| P01 UI screenshots | `python scripts/screenshots_p01.py` |
+| P00–P03 acceptance evidence runs | `bash scripts/acceptance_p00.sh` · …`p01` · …`p02` · …`p03.sh` |
+| P03 UI screenshots | `python scripts/screenshots_p03.py` |
 
 ## Configuration
 
