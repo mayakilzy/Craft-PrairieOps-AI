@@ -1,0 +1,69 @@
+
+===== P03 — isolated acceptance database: migrate + seed =====
+INFO  [alembic.runtime.migration] Running upgrade p03_0006 -> p03_0007, P03 review-01: work-window confirmation traceability.
+  "seeded": {
+    "organizations": 6,
+    "users": 12,
+    "memberships": 12,
+    "seasons": 1,
+    "fields": 3,
+    "signals": 4
+  },
+  "seeded_at": "2026-12-24T02:32:52.501345+00:00"
+}
+
+===== T01 — fresh + confirmed ready + allowed rule; hard closure =====
+PASS: login-farm-a-owner -> {"user":{"ref":"U_FARM_A_OWNER","display_name":"Prairie Demo Farm A — Farm Owner"},"org":{"ref":"FARM_A","name":"Prairie Demo Farm A","type":"FARM"},"role":"FAR
+PASS: authorized-refresh-synthetic -> {"mode":"SYNTHETIC","state":"OK","ok":true,"inserted":2,"invalidated_windows":0,"error":null,"now":"2026-12-24T02:32:53.857925+00:00"}
+PASS: readiness-confirmed -> {"field_ref":"F1","status":"READY","observed_at":"2026-12-24T02:32:53.880381+00:00","moisture_pct":null,"windows_marked_stale":0,"confirmed_by":"U_FARM_A_OWNER"
+PASS: eligible-candidate-with-reasons -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+PASS: candidate-not-approval -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+PASS: fresh-signal-reason -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+PASS: hard-closure-second-slot-ineligible -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+PASS: hard-closure-reason -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+
+===== T03 — manual hypothetical scenario when signals are missing =====
+PASS: hypothetical-allowed -> {"id":"a3cae533-6eba-4252-9cf1-bb1e5f0b018a","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T02:00:00+00:00","slot_end_at":"20
+PASS: hypothetical-not-execution-ready -> {"id":"a3cae533-6eba-4252-9cf1-bb1e5f0b018a","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T02:00:00+00:00","slot_end_at":"20
+PASS: hypothetical-manual-assumption -> {"id":"a3cae533-6eba-4252-9cf1-bb1e5f0b018a","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T02:00:00+00:00","slot_end_at":"20
+
+===== T04 — signals_case baseline on chronological split (computed, not hardcoded) =====
+PASS: baseline-completed -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+PASS: train-rate-0.5 -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+PASS: brier-0.25 -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+PASS: samples-4-and-2 -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+PASS: coverage-100 -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+PASS: lineage-sha -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+PASS: insufficient-data-explicit -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"INSUFFICIENT_DATA","train_count":2,"test_count":0,"to
+
+===== T05 — change readiness then inspect previous window/version =====
+PASS: readiness-change-recorded -> {"field_ref":"F1","status":"NOT_READY","observed_at":"2026-12-24T02:32:54.012006+00:00","moisture_pct":null,"windows_marked_stale":5,"confirmed_by":"U_FARM_A_OW
+PASS: previous-windows-stale -> {"field_ref":"F1","status":"NOT_READY","observed_at":"2026-12-24T02:32:54.012006+00:00","moisture_pct":null,"windows_marked_stale":5,"confirmed_by":"U_FARM_A_OW
+PASS: stale-marker-retained -> {"items":[{"id":"a3cae533-6eba-4252-9cf1-bb1e5f0b018a","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T02:00:00+00:00","slot_e
+PASS: stale-reason-retained -> {"items":[{"id":"a3cae533-6eba-4252-9cf1-bb1e5f0b018a","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T02:00:00+00:00","slot_e
+PASS: prior-result-traceable -> {"items":[{"id":"a3cae533-6eba-4252-9cf1-bb1e5f0b018a","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T02:00:00+00:00","slot_e
+
+===== change event recorded transactionally (asserted in integration tests) =====
+
+===== T06 — public adapter disabled, farm B requests A observations (demo stays useful offline) =====
+PASS: login-farm-b-owner -> {"user":{"ref":"U_FARM_B_OWNER","display_name":"Prairie Demo Farm B — Farm Owner"},"org":{"ref":"FARM_B","name":"Prairie Demo Farm B","type":"FARM"},"role":"FAR
+PASS: farm-b-cannot-read-farm-a-field -> not_found
+PASS: farm-b-cannot-read-farm-a-windows -> not_found
+PASS: farm-b-own-offline-demo-works -> {"mode":"SYNTHETIC","now":"2026-12-24T02:32:54.148957+00:00","retrieval_state":"OK","last_success_at":"2026-12-24T02:32:52.490859+00:00","items":[{"id":"6aa7232
+PASS: farm-b-own-signal-present -> {"mode":"SYNTHETIC","now":"2026-12-24T02:32:54.148957+00:00","retrieval_state":"OK","last_success_at":"2026-12-24T02:32:52.490859+00:00","items":[{"id":"6aa7232
+
+===== T02 — stale/missing weather, unknown readiness, source fails (UNAVAILABLE mode) =====
+PASS: unavailable-state-explicit -> {"mode":"UNAVAILABLE","state":"UNAVAILABLE","ok":false,"inserted":0,"invalidated_windows":0,"error":"weather source unavailable; no data retrieved and no synthe
+PASS: unavailable-no-fabrication -> {"mode":"UNAVAILABLE","state":"UNAVAILABLE","ok":false,"inserted":0,"invalidated_windows":0,"error":"weather source unavailable; no data retrieved and no synthe
+PASS: unavailable-error-retained -> {"mode":"UNAVAILABLE","state":"UNAVAILABLE","ok":false,"inserted":0,"invalidated_windows":0,"error":"weather source unavailable; no data retrieved and no synthe
+PASS: unavailable-cached-source-retained -> {"mode":"UNAVAILABLE","now":"2026-12-24T02:32:55.419428+00:00","retrieval_state":"UNAVAILABLE","last_success_at":"2026-12-24T02:32:53.857925+00:00","items":[{"i
+PASS: unavailable-retrieval-state -> {"mode":"UNAVAILABLE","now":"2026-12-24T02:32:55.419428+00:00","retrieval_state":"UNAVAILABLE","last_success_at":"2026-12-24T02:32:53.857925+00:00","items":[{"i
+
+===== T02/T06 — public adapter disabled: honest error, never silent synthetic =====
+PASS: public-disabled-error -> {"mode":"PUBLIC","state":"ERROR","ok":false,"inserted":0,"invalidated_windows":0,"error":"public adapter disabled: no live connector is configured in this envir
+PASS: public-disabled-message -> {"mode":"PUBLIC","state":"ERROR","ok":false,"inserted":0,"invalidated_windows":0,"error":"public adapter disabled: no live connector is configured in this envir
+PASS: public-mode-honest-missing -> {"mode":"PUBLIC","now":"2026-12-24T02:32:56.712298+00:00","retrieval_state":"ERROR","last_success_at":"2026-12-24T02:32:53.857925+00:00","items":[{"variable":"a
+PASS: public-no-synthetic-substitution -> {"mode":"PUBLIC","now":"2026-12-24T02:32:56.712298+00:00","retrieval_state":"ERROR","last_success_at":"2026-12-24T02:32:53.857925+00:00","items":[{"variable":"a
+
+===== Result =====
+P03 ACCEPTANCE: ALL CHECKS PASSED

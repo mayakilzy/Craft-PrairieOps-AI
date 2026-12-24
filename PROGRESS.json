@@ -132,7 +132,7 @@
       "name": "Signals and prediction",
       "state": "READY_FOR_REVIEW",
       "approval": null,
-      "revision": "c7e971a",
+      "revision": "ae8845d",
       "branch": "p03-signals",
       "started": "2026-12-23",
       "scope": [
@@ -150,21 +150,32 @@
           "tasks": 6,
           "corrective_note": "window eligibility/temporal coverage, authoritative confirmation, unified readiness and signal change handling, public ingest normalization, chronological evaluation gaps, state consistency + minimal interface",
           "evidence": "docs/reports/P03_REVIEW-01_2026-12-24.md"
+        },
+        {
+          "iteration": 2,
+          "date": "2026-12-24",
+          "reviewer": "ChatGPT (independent review of the review-01 publication, tested c7e971a)",
+          "decision": "FINAL_CORRECTIONS_REQUIRED_BEFORE_APPROVAL",
+          "tasks": 4,
+          "corrective_note": "operational rule version lifecycle, atomic confirmation + legacy window safety, source mode and operational evidence, remaining temporal evaluation leakage",
+          "corrective_revision": "ae8845d",
+          "evidence": "docs/reports/P03_REVIEW-02_2026-12-24.md"
         }
       ],
       "evidence": {
         "report": "docs/reports/P03_2026-12-23.md",
         "review01_report": "docs/reports/P03_REVIEW-01_2026-12-24.md",
-        "verify_output": "docs/reports/assets_p03/verify_output_review01.txt",
-        "acceptance_output": "docs/reports/assets_p03/acceptance_output_review01.txt",
+        "review02_report": "docs/reports/P03_REVIEW-02_2026-12-24.md",
+        "verify_output": "docs/reports/assets_p03/verify_output_review02.txt",
+        "acceptance_output": "docs/reports/assets_p03/acceptance_output_review02.txt",
         "screenshots": [
           "docs/reports/assets_p03/signals_weather_crop_desktop.png",
           "docs/reports/assets_p03/signals_hypothetical_desktop.png",
           "docs/reports/assets_p03/signals_confirmed_desktop.png",
           "docs/reports/assets_p03/signals_weather_crop_mobile.png"
         ],
-        "tests_passed": 398,
-        "acceptance_checks": "P01 35/35 + P02 72/72 + P03 37/37 PASS (review-01 run: 9/9 verify steps)"
+        "tests_passed": 423,
+        "acceptance_checks": "P01 35/35 + P02 72/72 + P03 37/37 PASS (review-02 run: 9/9 verify steps)"
       }
     },
     {

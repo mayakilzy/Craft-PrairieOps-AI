@@ -1,11 +1,45 @@
 # Live project state
 
 **Package version:** 0.1.0 (implementation)
-**Active phase:** P03 — climate and crop signals (READY_FOR_REVIEW after review-01 corrective iteration, branch `p03-signals`, tested commit `c7e971a`)
-**Status:** P00 + P01 + P02 APPROVED and merged (`main` = `ac21c38`, P02 merge `b5b4351`); P03 implemented, review-01 corrections applied, awaiting owner re-review
+**Active phase:** P03 — climate and crop signals (READY_FOR_REVIEW after review-02 final corrections, branch `p03-signals`, tested commit `ae8845d`)
+**Status:** P00 + P01 + P02 APPROVED and merged (`main` = `ac21c38`, P02 merge `b5b4351`); P03 implemented, review-01 + review-02 corrections applied, awaiting owner final review
 **Last approved phase:** P02 (approved by Ayman 2026-12-23; approval record docs/reports/P02_APPROVAL_2026-12-23.md)
-**P03 review-01 verification:** `python scripts/verify_phase.py P03` → exit 0, **9/9 steps, 398 tests passed** (111 unit, 255 integration, 32 UI; +53 review-01 regressions), acceptance P01 35/35 + P02 72/72 + **P03 37/37 PASS**
-**Next:** owner re-review of P03 review-01 (docs/reports/P03_REVIEW-01_2026-12-24.md) → approval → merge into `main` → P04 (optimization / harvest planning)
+**P03 review-02 verification:** `python scripts/verify_phase.py P03` → exit 0, **9/9 steps, 423 tests passed** (125 unit, 266 integration, 32 UI; +25 review-02 regressions), acceptance P01 35/35 + P02 72/72 + **P03 37/37 PASS**
+**Next:** owner final review of P03 review-02 (docs/reports/P03_REVIEW-02_2026-12-24.md) → approval → merge into `main` → P04 (optimization / harvest planning)
+
+## P03 review-02 final corrections (2026-12-24)
+
+All four review tasks fixed on the same branch, no history rewrite, no
+schema change (legacy safety via an effective guard):
+1. **Rule version lifecycle:** versions are created sequentially (next =
+   latest+1, out-of-order → 409); a new version supersedes and DEACTIVATES
+   earlier ones (rows kept for traceability); explicit evaluation with a
+   superseded version → 422 rule_not_active naming the active version;
+   confirmation still requires the original rule active; org isolation
+   regression included.
+2. **Atomic confirmation + legacy safety:** the source-assessment
+   supersession is a compare-and-set UPDATE (id+org+expected version+
+   not-stale) — one concurrent winner, claim + confirmed row + event in
+   one transaction, loser gets an explicit 409 conflict or stale 422; real
+   threaded concurrency regression (stress-verified). Legacy pre-p03_0007
+   confirmed rows (flag set, no confirmation metadata) never surface as
+   execution-ready — complete provenance is required.
+3. **Mode-aware operational evidence:** new shared
+   signals/eligibility.py effective check (P04 contract): stored flag +
+   complete provenance + not stale + not expired + signal-origin/mode
+   compatibility (synthetic ≠ public operational; UNAVAILABLE grants
+   nothing; readiness-only windows are mode-independent). Decision
+   signals are mode-scoped; each slot / confirmed bounds resolves its own
+   fully-covering sample (deterministic quality→newest selector; ambient
+   latest keeps honest STALE classification); cached data stays visible
+   with honest provenance; mode-switch regressions (SYNTHETIC→PUBLIC /
+   UNAVAILABLE) and a valid public-origin path included.
+4. **Evaluation leakage:** chronological_split enforces
+   max(train event) < min(holdout issued_at) — training labels must exist
+   before the earliest holdout forecast issuance (the review's
+   counterexample now rejected); structured INSUFFICIENT_DATA for invalid
+   explicit and unavoidable default partitions; split records the cutoff;
+   the fixture still computes 0.5 / 0.25 / 4 / 2.
 
 ## P03 review-01 corrections (2026-12-24)
 
@@ -246,18 +280,19 @@ requests, and demo isolation (persona login + demo routes disabled outside demo 
 
 - `python scripts/verify_phase.py P03` → exit 0, **9/9 steps** (backend
   lint/format, web typecheck/lint/build, tests, acceptance-p01/p02/p03),
-  **398 tests passed** (111 unit, 255 integration, 32 UI) at tested commit
-  `c7e971a` — log docs/reports/assets_p03/verify_output_review01.txt.
+  **423 tests passed** (125 unit, 266 integration, 32 UI) at tested commit
+  `ae8845d` — log docs/reports/assets_p03/verify_output_review02.txt.
 - `bash scripts/acceptance_p03.sh` → **P03 ACCEPTANCE: ALL CHECKS PASSED**
-  (T01–T06), output at docs/reports/assets_p03/acceptance_output_review01.txt.
+  (T01–T06), output at docs/reports/assets_p03/acceptance_output_review02.txt.
 - `bash scripts/acceptance_p01.sh` → 35/35 PASS; `bash
   scripts/acceptance_p02.sh` → 72/72 PASS (cumulative regression, re-run
   inside verify_phase).
 - Upgrade path exercised by every integration test through `p03_0007`
-  (forward-only, nullable confirmation columns; no existing column changes).
-- Evidence: docs/reports/P03_2026-12-23.md + docs/reports/
-  P03_REVIEW-01_2026-12-24.md, screenshots (desktop + confirm-flow + mobile)
-  in docs/reports/assets_p03/, all prior evidence preserved.
+  (no new migration in review-02; legacy rows are handled by an effective
+  eligibility guard).
+- Evidence: docs/reports/P03_2026-12-23.md + P03_REVIEW-01 +
+  P03_REVIEW-02 reports, logs and screenshots in
+  docs/reports/assets_p03/, all prior evidence preserved.
 
 ## Known blockers / honest limits
 
