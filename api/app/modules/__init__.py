@@ -9,6 +9,7 @@ from .farm.router import router as farm_router
 from .farm.tasks import router as farm_tasks_router
 from .governance.auth_router import router as auth_router
 from .governance.router import router as governance_router
+from .planner.router import router as planner_router
 from .signals.router import router as signals_router
 from .system.router import router as system_router
 
@@ -22,3 +23,4 @@ api_router.include_router(farm_resources_router)
 api_router.include_router(farm_tasks_router)
 api_router.include_router(farm_exchange_router)
 api_router.include_router(signals_router)
+api_router.include_router(planner_router)

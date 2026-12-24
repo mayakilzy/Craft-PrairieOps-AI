@@ -82,6 +82,11 @@ def test_signals_tab_stale_alert_and_mobile(browser, server_url, seed_module_db)
         page.goto(server_url + "/farm", wait_until="networkidle")
         page.click("nav.tab-nav button:has-text('Weather / crop')")
         page.wait_for_selector("text=Weather signals", timeout=10_000)
+        # Wait for the data itself (not just the static heading) before
+        # reading the panel — otherwise the alerts may not be rendered
+        # yet and the assertion races the async fetch.
+        page.wait_for_selector("text=Mode SYNTHETIC", timeout=10_000)
+        page.wait_for_selector("text=signal is stale", timeout=10_000)
         body = page.locator("section[aria-label='Weather and crop signals']").inner_text()
         assert "signal is stale" in body
         assert "stale" in body  # state badge + alert, source retained

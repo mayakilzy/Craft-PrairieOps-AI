@@ -18,10 +18,11 @@ import { LoadingState } from "../components/LoadingState";
 import { ProvenanceBadge } from "../components/ProvenanceBadge";
 import { FieldMap } from "../components/farm/FieldMap";
 import { ImportWizard } from "../components/farm/ImportWizard";
+import { PlannerPanel } from "../components/farm/PlannerPanel";
 import { SignalsPanel } from "../components/farm/SignalsPanel";
 import { ResourceCenter } from "../components/farm/ResourceTables";
 
-type Tab = "twin" | "resources" | "signals" | "import";
+type Tab = "twin" | "resources" | "signals" | "planner" | "import";
 
 /** Farm digital twin portal (P02): map, fields with validated geometry,
  * acreage/asset summary, resource center, work tasks and CSV/GeoJSON import.
@@ -88,14 +89,15 @@ export function FarmPortal() {
       </header>
 
       <nav className="tab-nav" aria-label="Farm portal sections">
-        {(
-          [
-            ["twin", "Digital twin"],
-            ["resources", "Resources & work"],
-            ["signals", "Weather / crop"],
-            ["import", "Import / export"],
-          ] as [Tab, string][]
-        ).map(([id, label]) => (
+          {(
+            [
+              ["twin", "Digital twin"],
+              ["resources", "Resources & work"],
+              ["signals", "Weather / crop"],
+              ["planner", "Harvest plan"],
+              ["import", "Import / export"],
+            ] as [Tab, string][]
+          ).map(([id, label]) => (
           <button
             key={id}
             className={tab === id ? "active" : ""}
@@ -151,6 +153,8 @@ export function FarmPortal() {
           onChanged={reloadAll}
         />
       )}
+
+      {tab === "planner" && <PlannerPanel canManage={canManage} />}
 
       {tab === "import" && (
         <>
