@@ -1516,3 +1516,250 @@ class TestReview02Task4EvaluationCutoff:
         assert body["status"] == "COMPLETED"
         assert body["split"]["label_cutoff"] < body["split"]["earliest_holdout_issued_at"]
         assert body["split"]["leakage_free"] is True
+
+
+class TestPreMergeMaintenanceRuleAuthority:
+    """Maintenance case 1: databases from earlier P03 revisions may hold
+    SEVERAL active versions of one rule id — only the authoritative
+    current version (the highest active one) may grant operational
+    eligibility or confirmation."""
+
+    def _legacy_second_version(self, seeded_db, rule_id, version_from=1):
+        """Insert a v2 row WITHOUT deactivating v1 — exactly the state a
+        database written by the pre-review-02 code would contain."""
+        from api.app.modules.signals.models import OperationRule
+
+        factory = create_session_factory(database_url=seeded_db)
+        with factory() as session:
+            v1 = session.scalar(
+                _sa_select(OperationRule).where(
+                    OperationRule.rule_id == rule_id, OperationRule.version == version_from
+                )
+            )
+            assert v1 is not None and v1.active
+            session.add(
+                OperationRule(
+                    id=f"rule-legacy-{rule_id}-v2",
+                    org_id=v1.org_id,
+                    rule_id=rule_id,
+                    version=2,
+                    operation=v1.operation,
+                    crop_codes_json=v1.crop_codes_json,
+                    requires_confirmed_readiness=v1.requires_confirmed_readiness,
+                    conditions_json=v1.conditions_json,
+                    validation_status=v1.validation_status,
+                    limitations=v1.limitations,
+                    created_by_user_id=v1.created_by_user_id,
+                    origin="DERIVED",
+                    demo=True,
+                    active=True,  # legacy: both versions active
+                )
+            )
+            session.commit()
+            return v1.org_id
+
+    def test_older_active_version_cannot_evaluate_or_confirm(self, seeded_db, owner):
+        _refresh(owner)
+        owner.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        create_v1 = owner.post(
+            "/api/v1/signals/rules",
+            json={
+                "rule_id": "R_MULTI",
+                "version": 1,
+                "conditions": {"max_precip_probability": 0.30},
+            },
+        )
+        assert create_v1.status_code == 200
+        _evaluate(owner, field_ref="F1", rule_id="R_MULTI", slot_minutes=30)
+        candidate = [
+            w
+            for w in _latest_windows(owner, "F1")
+            if w["provenance"] == "FORECAST_CANDIDATE"
+            and w["result"] == "ELIGIBLE"
+            and not w["stale"]
+            and not w["expired"]
+        ][0]
+
+        self._legacy_second_version(seeded_db, "R_MULTI")
+
+        # Explicit v1: active in the legacy database but NOT authoritative.
+        res = owner.post(
+            "/api/v1/signals/windows/evaluate",
+            json={"field_ref": "F1", "rule_id": "R_MULTI", "rule_version": 1, "slot_minutes": 30},
+        )
+        assert res.status_code == 422
+        error = res.json()["error"]
+        assert error["code"] == "rule_not_active"
+        assert error["details"]["active_version"] == 2
+
+        # Default evaluation resolves to the authoritative v2.
+        body = _evaluate(owner, field_ref="F1", rule_id="R_MULTI", slot_minutes=30)
+        assert body["rule"]["version"] == 2
+
+        # A v1-based ELIGIBLE candidate can no longer be confirmed.
+        res = owner.post(
+            "/api/v1/signals/windows/confirm",
+            json={
+                "assessment_id": candidate["id"],
+                "expected_state_version": candidate["state_version"],
+            },
+        )
+        assert res.status_code == 422
+        assert res.json()["error"]["code"] == "confirmation_rejected"
+        assert res.json()["error"]["details"]["authoritative_version"] == 2
+
+        # Historical records stay readable (both versions listed).
+        rules = owner.get("/api/v1/signals/rules").json()["items"]
+        multi = {r["version"]: r for r in rules if r["rule_id"] == "R_MULTI"}
+        assert set(multi) == {1, 2}
+
+    def test_new_version_created_after_legacy_state_fixes_it(self, seeded_db, owner):
+        """Creating v3 through the API re-establishes the single-active
+        invariant even in a database that already held two active rows."""
+        create_v1 = owner.post(
+            "/api/v1/signals/rules",
+            json={
+                "rule_id": "R_MULTI2",
+                "version": 1,
+                "conditions": {"max_precip_probability": 0.30},
+            },
+        )
+        assert create_v1.status_code == 200
+        self._legacy_second_version(seeded_db, "R_MULTI2")
+        create_v3 = owner.post(
+            "/api/v1/signals/rules",
+            json={
+                "rule_id": "R_MULTI2",
+                "version": 3,
+                "conditions": {"max_precip_probability": 0.30},
+            },
+        )
+        assert create_v3.status_code == 200
+        assert create_v3.json()["superseded_versions"] == 2
+        rules = owner.get("/api/v1/signals/rules").json()["items"]
+        active = [r["version"] for r in rules if r["rule_id"] == "R_MULTI2" and r["active"]]
+        assert active == [3]
+
+
+class TestPreMergeMaintenanceSignalBasis:
+    """Maintenance case 2: the confirmation response and later window
+    listings agree on the actual signal basis; unresolved provenance fails
+    closed."""
+
+    def _readiness_only_rule(self, client):
+        res = client.post(
+            "/api/v1/signals/rules",
+            json={
+                "rule_id": "R_READINESS",
+                "version": 1,
+                "conditions": {"freshness_required": False},
+            },
+        )
+        assert res.status_code == 200, res.text[:300]
+
+    def test_readiness_only_confirmation_agrees_between_response_and_listing(self, seeded_db):
+        owner = _client(seeded_db)  # SYNTHETIC mode
+        self._readiness_only_rule(owner)
+        ready = owner.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        assert ready.status_code == 200
+        # Evaluate BEYOND the seeded signal's validity: a readiness-only
+        # rule stays ELIGIBLE with no covering signal, so the confirmed
+        # window's basis is genuinely signal-less.
+        soon = clock.utcnow() + dt.timedelta(hours=3)
+        body = _evaluate(
+            owner,
+            field_ref="F1",
+            rule_id="R_READINESS",
+            slot_minutes=30,
+            window_start=soon.isoformat(),
+            window_end=(soon + dt.timedelta(hours=1)).isoformat(),
+        )
+        assert body["readiness_status"] == "READY"
+        assert [g for g in body["slots"] if g["result"] == "ELIGIBLE"]
+        candidate = [
+            w
+            for w in _latest_windows(owner, "F1")
+            if w["provenance"] == "FORECAST_CANDIDATE"
+            and w["result"] == "ELIGIBLE"
+            and w["rule_id"] == "R_READINESS"
+            and not w["stale"]
+            and not w["expired"]
+        ][0]
+        factory = create_session_factory(database_url=seeded_db)
+        from api.app.modules.signals.models import WorkWindowAssessment as Row
+
+        res = owner.post(
+            "/api/v1/signals/windows/confirm",
+            json={
+                "assessment_id": candidate["id"],
+                "expected_state_version": candidate["state_version"],
+            },
+        )
+        assert res.status_code == 200, res.text[:400]
+        confirmed = res.json()
+        assert confirmed["execution_ready"] is True
+        confirmed_id = confirmed["id"]
+
+        # The confirmed row's basis is the ACTUAL revalidated one: this
+        # readiness-only rule had no covering signal at confirmation time,
+        # so the window is genuinely signal-less (the candidate may have
+        # cited ambient cached data for display — the confirmed row does
+        # not inherit it).
+        with factory() as session:
+            confirmed_row = session.get(Row, confirmed_id)
+            assert confirmed_row.signal_id is None  # actual recorded basis
+
+        # Later listings agree (still execution-ready, readiness-only
+        # basis — including under a different configured mode).
+        for mode_client in (_client(seeded_db), _client(seeded_db, signals_mode="PUBLIC")):
+            rows = [w for w in _latest_windows(mode_client, "F1") if w["id"] == confirmed_id]
+            assert rows, "confirmed window remains listed"
+            assert rows[0]["execution_ready"] is True
+            assert rows[0]["eligibility_reasons"] == []
+
+    def test_unresolved_signal_origin_fails_closed_in_listings(self, seeded_db, owner):
+        """A signal-dependent confirmed window whose signal row is gone
+        (deleted reference) is never execution-ready."""
+        _refresh(owner)
+        owner.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        _evaluate(owner, field_ref="F1", slot_minutes=30)
+        candidate = [
+            w
+            for w in _latest_windows(owner, "F1")
+            if w["provenance"] == "FORECAST_CANDIDATE"
+            and w["result"] == "ELIGIBLE"
+            and not w["stale"]
+            and not w["expired"]
+        ][0]
+        res = owner.post(
+            "/api/v1/signals/windows/confirm",
+            json={
+                "assessment_id": candidate["id"],
+                "expected_state_version": candidate["state_version"],
+            },
+        )
+        assert res.status_code == 200, res.text[:400]
+        confirmed_id = res.json()["id"]
+
+        # The confirmed row cites its revalidated signal; the listing and
+        # the response agreed at confirmation time.
+        factory = create_session_factory(database_url=seeded_db)
+        from api.app.modules.signals.models import WorkWindowAssessment as Row
+
+        with factory() as session:
+            row = session.get(Row, confirmed_id)
+            assert row.signal_id is not None
+            sig = session.get(WeatherSignal, row.signal_id)
+            assert sig is not None
+            assert sig.origin == "SYNTHETIC"
+
+        # Simulate the unresolved state: the referenced signal is gone.
+        with factory() as session:
+            sig = session.get(WeatherSignal, row.signal_id)
+            session.delete(sig)
+            session.commit()
+
+        rows = [w for w in _latest_windows(owner, "F1") if w["id"] == confirmed_id]
+        assert rows
+        assert rows[0]["execution_ready"] is False
+        assert "signal_origin_unresolved" in rows[0]["eligibility_reasons"]

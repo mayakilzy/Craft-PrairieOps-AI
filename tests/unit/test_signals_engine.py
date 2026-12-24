@@ -933,3 +933,66 @@ class TestReview02IssuedCutoff:
         assert out["split"]["label_cutoff"] == "2027-09-04T14:00:00+00:00"
         assert out["split"]["earliest_holdout_issued_at"] == "2027-09-05T13:00:00+00:00"
         assert out["split"]["leakage_free"] is True
+
+
+class TestPreMergeMaintenanceSignalBasis:
+    """Pre-merge maintenance case 2: unresolved signal provenance fails
+    closed — it is never treated as signal independence."""
+
+    @staticmethod
+    def _row(
+        *,
+        signal_id=None,
+        confirmed=True,
+        hours_ahead=2.0,
+    ):
+        from types import SimpleNamespace
+
+        end = dt.datetime.now(dt.UTC) + dt.timedelta(hours=hours_ahead)
+        return SimpleNamespace(
+            provenance="USER_CONFIRMED",
+            result="ELIGIBLE",
+            execution_ready=True,
+            confirmed_by_user_id="user-1" if confirmed else None,
+            confirmed_at=end - dt.timedelta(hours=1) if confirmed else None,
+            confirmed_from_assessment_id="src-1" if confirmed else None,
+            stale=False,
+            stale_reason=None,
+            slot_end_at=end,
+            signal_id=signal_id,
+        )
+
+    def _check(self, row, mode, signal_origin=None):
+        from api.app.modules.signals.eligibility import effective_window_eligibility
+
+        return effective_window_eligibility(
+            row, now=dt.datetime.now(dt.UTC), mode=mode, signal_origin=signal_origin
+        )
+
+    def test_genuinely_signalless_window_stays_mode_independent(self):
+        row = self._row(signal_id=None)
+        for mode in ("SYNTHETIC", "PUBLIC", "UNAVAILABLE"):
+            out = self._check(row, mode, signal_origin=None)
+            assert out["execution_ready"] is True, mode
+
+    def test_signal_dependent_row_with_unresolved_origin_fails_closed(self):
+        row = self._row(signal_id="sig-1")
+        for mode in ("SYNTHETIC", "PUBLIC", "UNAVAILABLE"):
+            out = self._check(row, mode, signal_origin=None)
+            assert out["execution_ready"] is False, mode
+            assert "signal_origin_unresolved" in out["reasons"], mode
+
+    def test_resolved_origin_keeps_mode_compatibility_semantics(self):
+        row = self._row(signal_id="sig-1")
+        assert self._check(row, "SYNTHETIC", signal_origin="SYNTHETIC")["execution_ready"]
+        assert not self._check(row, "PUBLIC", signal_origin="SYNTHETIC")["execution_ready"]
+
+    def test_rows_without_signal_attribute_are_signal_less(self):
+        # Test stubs and legacy row shapes without the attribute.
+        from types import SimpleNamespace
+
+        from api.app.modules.signals.eligibility import row_references_signal
+
+        assert row_references_signal(SimpleNamespace()) is False
+        assert row_references_signal(SimpleNamespace(signal_id=None)) is False
+        assert row_references_signal(SimpleNamespace(signal_id="sig")) is True

@@ -19,10 +19,15 @@ operationally execution-ready only when ALL of the following hold:
   readiness and vice versa; the UNAVAILABLE mode grants nothing (its
   cached rows remain visible for honest reporting but are not current
   operational evidence). Windows that rest on no signal at all
-  (readiness-only rules) are mode-independent.
+  (readiness-only rules, ``signal_id`` NULL) are mode-independent, while
+  a signal-DEPENDENT row whose referenced signal origin could not be
+  resolved (e.g. the signal row is gone) fails CLOSED — unresolved
+  provenance is never treated as signal independence (pre-merge
+  maintenance case 2).
 
 The check is pure: the caller passes the row's signal origin (resolved
-from ``signal_id`` by the API layer) and the configured mode.
+from ``signal_id`` by the API layer) and the configured mode. Rows
+without a ``signal_id`` attribute are treated as signal-less.
 """
 
 from __future__ import annotations
@@ -45,6 +50,15 @@ def confirmation_provenance_complete(row) -> bool:
     """Legacy guard (review-02 Task 2): a user-confirmed window must carry
     the confirming user, confirmation time and source assessment id."""
     return bool(row.confirmed_by_user_id and row.confirmed_at and row.confirmed_from_assessment_id)
+
+
+def row_references_signal(row) -> bool:
+    """Whether the assessment actually rests on a stored signal row.
+    ``signal_id`` NULL means a genuinely signal-independent, readiness-only
+    window; a set ``signal_id`` means the window is signal-dependent and
+    its origin MUST be resolvable (rows lacking the attribute, e.g. test
+    stubs, are treated as signal-less)."""
+    return bool(getattr(row, "signal_id", None))
 
 
 def signal_origin_compatible(mode: str, signal_origin: str | None) -> bool:
@@ -84,6 +98,10 @@ def effective_window_eligibility(
         reasons.append(f"stale:{row.stale_reason or 'unknown'}")
     if expired:
         reasons.append("expired")
-    if not signal_origin_compatible(mode, signal_origin):
+    if row_references_signal(row) and signal_origin is None:
+        # Signal-dependent row whose origin could not be resolved: fail
+        # closed — this is NOT signal independence.
+        reasons.append("signal_origin_unresolved")
+    elif not signal_origin_compatible(mode, signal_origin):
         reasons.append(f"signal_origin_incompatible_with_mode:{mode}")
     return {"execution_ready": not reasons, "expired": expired, "reasons": reasons}

@@ -322,9 +322,12 @@ def _field(session, ctx: AuthContext, field_ref: str) -> Field:
 def _rule(session, ctx: AuthContext, rule_id: str | None, version: int | None) -> OperationRule:
     """Select the rule for evaluation. With no explicit version this is the
     latest ACTIVE version. With an explicit version the exact row is
-    loaded and must still be active: a superseded version (review-02 Task
-    1) can never produce a new operational window — the caller is told
-    which version superseded it. Everything is org-scoped."""
+    loaded and must still be active AND be the AUTHORITATIVE current
+    version (the highest active one): a superseded version (review-02
+    Task 1) — including an older-but-still-active row in a database from
+    an earlier P03 revision (pre-merge maintenance case 1) — can never
+    produce a new operational window; the caller is told which version
+    superseded it. Everything is org-scoped."""
     query = select(OperationRule).where(
         OperationRule.org_id == ctx.org.id, OperationRule.active.is_(True)
     )
@@ -342,41 +345,68 @@ def _rule(session, ctx: AuthContext, rule_id: str | None, version: int | None) -
                     OperationRule.version == version,
                 )
             )
-            if exact is not None and not exact.active:
-                current = session.scalar(
-                    select(OperationRule.version)
-                    .where(
-                        OperationRule.org_id == ctx.org.id,
-                        OperationRule.rule_id == rule_id,
-                        OperationRule.active.is_(True),
+            if exact is not None:
+                current = _authoritative_version(session, ctx.org.id, rule_id)
+                if not exact.active or exact.version != current:
+                    raise ApiError(
+                        422,
+                        "rule_not_active",
+                        f"Rule {rule_id} v{version} was superseded"
+                        + (f" by active version {current}" if current else "")
+                        + "; evaluate under the current version (omit rule_version) or a "
+                        "newer authorized version.",
+                        details={
+                            "rule_id": rule_id,
+                            "requested_version": version,
+                            "active_version": current,
+                        },
                     )
-                    .order_by(OperationRule.version.desc())
-                )
-                raise ApiError(
-                    422,
-                    "rule_not_active",
-                    f"Rule {rule_id} v{version} was superseded"
-                    + (f" by active version {current}" if current else "")
-                    + "; evaluate under the current version (omit rule_version) or a "
-                    "newer authorized version.",
-                    details={
-                        "rule_id": rule_id,
-                        "requested_version": version,
-                        "active_version": current,
-                    },
-                )
         raise ApiError(
             404,
             "not_found",
             "No active operation rule is visible to your organization; create one first.",
         )
+    if version is not None:
+        # Found an ACTIVE row for the requested version — in a legacy
+        # database holding several active versions, only the
+        # AUTHORITATIVE one may grant eligibility.
+        current = _authoritative_version(session, ctx.org.id, rule_id)
+        if rule.version != current:
+            raise ApiError(
+                422,
+                "rule_not_active",
+                f"Rule {rule_id} v{version} is not the authoritative current version"
+                + (f" (v{current})" if current else "")
+                + "; evaluate under the current version (omit rule_version).",
+                details={
+                    "rule_id": rule_id,
+                    "requested_version": version,
+                    "active_version": current,
+                },
+            )
     return rule
+
+
+def _authoritative_version(session, org_id: str, rule_id: str | None) -> int | None:
+    """The single version that may grant operational eligibility or
+    confirmation: the HIGHEST ACTIVE version of the rule (pre-merge
+    maintenance case 1). Newer code keeps exactly one active version, but
+    a database created by an earlier P03 revision may hold SEVERAL active
+    versions of one rule id — in that state only the newest active one is
+    authoritative, and historical rows stay readable for traceability."""
+    query = select(OperationRule.version).where(
+        OperationRule.org_id == org_id, OperationRule.active.is_(True)
+    )
+    if rule_id is not None:
+        query = query.where(OperationRule.rule_id == rule_id)
+    return session.scalar(query.order_by(OperationRule.version.desc()))
 
 
 def _rule_exact(session, org_id: str, rule_id: str, version: int) -> OperationRule | None:
     """Load one rule by exact id+version regardless of active state —
     confirmation revalidates against the ORIGINAL rule the assessment was
-    produced under (review-01 Task 2), then rejects if it is inactive."""
+    produced under (review-01 Task 2), then rejects if it is inactive or
+    no longer the authoritative current version (maintenance case 1)."""
     return session.scalar(
         select(OperationRule).where(
             OperationRule.org_id == org_id,
@@ -1118,6 +1148,24 @@ def confirm_window(
                 f"Original rule {row.rule_id} v{row.rule_version} is no longer active.",
                 details={"assessment_id": row.id},
             )
+        # Pre-merge maintenance case 1: databases created by earlier P03
+        # revisions may hold SEVERAL active versions of one rule id. Only
+        # the AUTHORITATIVE current version (the highest active one) can
+        # grant confirmation — an older-but-still-active legacy version
+        # must not.
+        authoritative = _authoritative_version(session, ctx.org.id, row.rule_id)
+        if rule.version != authoritative:
+            raise ApiError(
+                422,
+                "confirmation_rejected",
+                f"Original rule {row.rule_id} v{rule.version} is not the authoritative "
+                f"current version (v{authoritative}); re-evaluate under the current rule.",
+                details={
+                    "assessment_id": row.id,
+                    "rule_version": rule.version,
+                    "authoritative_version": authoritative,
+                },
+            )
         _require_rule_scope(rule, field)
 
         # Revalidate CURRENT inputs on the original time bounds: readiness,
@@ -1211,7 +1259,13 @@ def confirm_window(
                 + ([f"NOTE:{body.note}"] if body.note else [])
             ),
             provenance=USER_CONFIRMED,
-            signal_id=signal.id if signal is not None else row.signal_id,
+            # The confirmed row records the ACTUAL revalidated signal basis:
+            # the covering signal used at confirmation time, or genuinely
+            # signal-less (readiness-only rules) — never an inherited,
+            # possibly-stale reference (pre-merge maintenance case 2: the
+            # confirmation response and later listings must agree on the
+            # signal basis, and unresolved provenance fails closed).
+            signal_id=signal.id if signal is not None else None,
             signal_state=reval.signal_state,
             readiness_status=reval.readiness_status,
             hard_closures_json=row.hard_closures_json,  # preserved closures
