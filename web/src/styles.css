@@ -943,3 +943,62 @@ tr.selected {
     width: 4.5rem;
   }
 }
+
+/* P04 harvest planner panel */
+.planner-form {
+  border: 1px solid var(--border, #d9d9d9);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0;
+  background: #fafafa;
+}
+.planner-form h3,
+.planner-form h4 {
+  margin-top: 0.25rem;
+}
+.planner-form .grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+.planner-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+.planner-form input,
+.planner-form select {
+  width: 100%;
+}
+.plan-detail h4 {
+  margin-bottom: 0.35rem;
+}
+.plan-detail .grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+  margin: 0.5rem 0;
+}
+.plain-list {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.25rem 0;
+}
+.plain-list li {
+  padding: 0.15rem 0;
+}
+.row-selected {
+  background: #eef4fb;
+}
+.plan-diff {
+  margin-top: 0.75rem;
+  border-top: 1px dashed var(--border, #d9d9d9);
+  padding-top: 0.5rem;
+}
+@media (max-width: 640px) {
+  .plan-detail .grid-2,
+  .planner-form .grid-2 {
+    grid-template-columns: 1fr;
+  }
+}

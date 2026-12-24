@@ -1,0 +1,594 @@
+All checks passed!
+99 files already formatted
+vite v8.4.5 building client environment for production...
+transforming...
+✓ 48 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.54 kB │ gzip:   0.33 kB
+dist/assets/index-0iaQe3cI.css   12.70 kB │ gzip:   3.36 kB
+dist/assets/index-BRTpObc7.js   349.03 kB │ gzip: 103.87 kB
+
+✓ built in 195ms
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.0.2, pluggy-1.6.0
+rootdir: /home/z/my-project/Craft-PrairieOps-AI
+configfile: pytest.ini
+plugins: Faker-40.1.2, metadata-3.1.1, asyncio-1.3.0, ddtrace-4.2.2, cov-7.0.0, json-report-1.5.0, anyio-4.13.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 530 items
+
+tests/integration/test_auth_sessions.py ...............                  [  2%]
+tests/integration/test_consent_idempotency.py .......                    [  4%]
+tests/integration/test_consent_lifecycle.py ..........................   [  9%]
+tests/integration/test_demo_endpoints.py ...............                 [ 11%]
+tests/integration/test_farm_fields.py .......                            [ 13%]
+tests/integration/test_farm_import_export.py .........................   [ 17%]
+tests/integration/test_farm_review01_api.py ......................       [ 22%]
+tests/integration/test_farm_review02.py .....                            [ 23%]
+tests/integration/test_farm_twin_crud.py ..........................      [ 27%]
+tests/integration/test_p02_maintenance.py ......                         [ 29%]
+tests/integration/test_persistence_and_reset.py ......                   [ 30%]
+tests/integration/test_planner_api.py ...............                    [ 33%]
+tests/integration/test_planner_review01.py ................              [ 36%]
+tests/integration/test_seed_preserves_governance.py .......              [ 37%]
+tests/integration/test_signals_api.py .................................. [ 43%]
+....................................                                     [ 50%]
+tests/integration/test_system_endpoints.py ......                        [ 51%]
+tests/integration/test_team_audit_requests.py ................           [ 54%]
+tests/integration/test_tenant_isolation.py ..........                    [ 56%]
+tests/integration/test_upgrade_from_p02_0004.py .                        [ 56%]
+tests/ui/test_farm_review01_ui.py ....                                   [ 57%]
+tests/ui/test_farm_twin.py .....                                         [ 58%]
+tests/ui/test_planner_ui.py ...                                          [ 59%]
+tests/ui/test_shell_smoke.py ....................                        [ 62%]
+tests/ui/test_signals_ui.py ...                                          [ 63%]
+tests/unit/test_geo.py ........................................          [ 70%]
+tests/unit/test_planner_engine.py ...................................    [ 77%]
+tests/unit/test_planner_engine_review01.py ............................. [ 83%]
+.                                                                        [ 83%]
+tests/unit/test_security_and_permissions.py ................             [ 86%]
+tests/unit/test_seeding.py ...........                                   [ 88%]
+tests/unit/test_signals_engine.py ...................................... [ 95%]
+........................                                                 [100%]
+
+=============================== warnings summary ===============================
+../../.venv/lib/python3.12/site-packages/ddtrace/internal/module.py:313
+  /home/z/.venv/lib/python3.12/site-packages/ddtrace/internal/module.py:313: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    self.loader.exec_module(module)
+
+tests/ui/test_farm_review01_ui.py::test_task_creation_and_persistence
+  /home/z/.venv/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/ui/test_farm_review01_ui.py::test_task_creation_and_persistence
+  /home/z/.venv/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================= 530 passed, 3 warnings in 314.09s (0:05:14) ==================
+
+===== P01 — isolated acceptance database: migrate + seed =====
+INFO  [alembic.runtime.migration] Running upgrade p03_0007 -> p04_0001, P04: plan snapshots and plan results.
+  "seeded": {
+    "organizations": 6,
+    "users": 12,
+    "memberships": 12,
+    "seasons": 1,
+    "fields": 3,
+    "signals": 4
+  },
+  "seeded_at": "2026-12-24T06:26:41.073661+00:00"
+}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "f382f17a0f42", "method": "GET", "path": "/api/v1/health", "status": 200, "duration_ms": 2.7}
+
+===== T01 — login as every persona type, unauthorized switch, logout =====
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "471786040a6d", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 59.4}
+PASS: login-farm-owner -> {"user":{"ref":"U_FARM_A_OWNER","display_name":"Prairie Demo Farm A — Farm Owner"},"org":{"ref":"FARM_A","name":"Prairie Demo Farm A","type":"FARM"},"role":"FAR
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "593fc5914ce8", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 33.9}
+PASS: login-provider -> {"user":{"ref":"U_IND_A_DISPATCH","display_name":"Demo Service & Equipment A — Service Dispatcher"},"org":{"ref":"IND_A","name":"Demo Service & Equipment A","ty
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "cfb62e1b1246", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 35.9}
+PASS: login-farm-b -> {"user":{"ref":"U_FARM_B_OWNER","display_name":"Prairie Demo Farm B — Farm Owner"},"org":{"ref":"FARM_B","name":"Prairie Demo Farm B","type":"FARM"},"role":"FAR
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "9e057a38714e", "method": "POST", "path": "/api/v1/auth/login", "status": 401, "duration_ms": 29.9}
+PASS: login-wrong-password -> {"error":{"code":"invalid_credentials","message":"Invalid credentials.","correlation_id":"9e057a38714e"}}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "689394a3bb91", "method": "POST", "path": "/api/v1/auth/switch-org", "status": 403, "duration_ms": 8.5}
+PASS: switch-to-non-member -> {"error":{"code":"forbidden","message":"You are not a member of the requested organization.","correlation_id":"689394a3bb91"}}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "c5b6e0111743", "method": "POST", "path": "/api/v1/auth/switch-org", "status": 403, "duration_ms": 2.3}
+PASS: mutation-without-csrf -> {"error":{"code":"csrf_invalid","message":"CSRF token missing or invalid.","correlation_id":"c5b6e0111743"}}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "e44add0e9cce", "method": "POST", "path": "/api/v1/auth/logout", "status": 200, "duration_ms": 4.5}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "9ea83395544c", "method": "GET", "path": "/api/v1/farm/fields", "status": 401, "duration_ms": 15.3}
+PASS: session-invalid-after-logout -> {"error":{"code":"session_invalid","message":"Sign-in required.","correlation_id":"9ea83395544c"}}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "46f13ac71208", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 31.6}
+
+===== T02 — cross-tenant deny (list, direct ID, export, raw twin) =====
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "9f6676174050", "method": "GET", "path": "/api/v1/farm/fields", "status": 401, "duration_ms": 0.6}
+PASS: unauthenticated-list -> {"error":{"code":"session_invalid","message":"Sign-in required.","correlation_id":"9f6676174050"}}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "ca10a3b55322", "method": "GET", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 10.7}
+PASS: farm-a-sees-only-own -> {"items":[{"id":"b0904985-44a0-50c5-9f20-672151653c1a","ref":"F1","name":"North Demo Field","crop":"WHEAT","declared_area_ac":80.0,"area_source":"DECLARED","are
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "e076449a72ee", "method": "GET", "path": "/api/v1/farm/fields", "status": 403, "duration_ms": 2.3}
+PASS: farm-a-asks-farm-b-list -> {"error":{"code":"forbidden","message":"You may only access your own organization's fields.","correlation_id":"e076449a72ee"}}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "bc165994b54f", "method": "GET", "path": "/api/v1/farm/fields/FB1", "status": 404, "duration_ms": 4.7}
+PASS: farm-a-direct-id-farm-b -> {"error":{"code":"not_found","message":"Field not found.","correlation_id":"bc165994b54f"}}
+PASS: cross-tenant 404 leaks no tenant identity
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "6387afb0d703", "method": "GET", "path": "/api/v1/farm/export.csv", "status": 200, "duration_ms": 16.9}
+PASS: farm A export contains only own rows (3 lines)
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "1dac5e0fddc4", "method": "GET", "path": "/api/v1/farm/fields", "status": 403, "duration_ms": 2.3}
+PASS: provider-asks-raw-twin -> {"error":{"code":"farm_org_required","message":"Farm data requires an active farm organization membership.","correlation_id":"1dac5e0fddc4"}}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "9df6b2b8269b", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 31.8}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "cfcccb33a909", "method": "GET", "path": "/api/v1/farm/fields", "status": 403, "duration_ms": 2.2}
+PASS: platform-admin-no-universal-read -> {"error":{"code":"farm_org_required","message":"Farm data requires an active farm organization membership.","correlation_id":"cfcccb33a909"}}
+
+===== T03 — consent grant FARM_A->IND_A, wrong recipient and wrong scope denied =====
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4fbf530ebd38", "method": "POST", "path": "/api/v1/governance/consent", "status": 200, "duration_ms": 9.7}
+PASS: grant-created -> {"id":"b6fe658e-8213-45b4-a884-817b851236d9","owner_org":{"ref":"FARM_A","name":"Prairie Demo Farm A"},"recipient_org":{"ref":"IND_A","name":"Demo Service & Equ
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "49f1c4c70f92", "method": "GET", "path": "/api/v1/governance/consent/b6fe658e-8213-45b4-a884-817b851236d9/data", "status": 200, "duration_ms": 6.5}
+PASS: recipient-view-sanitized -> {"id":"b6fe658e-8213-45b4-a884-817b851236d9","owner_org":{"ref":"FARM_A","name":"Prairie Demo Farm A"},"recipient_org":{"ref":"IND_A","name":"Demo Service & Equ
+PASS: sanitized projection exposes no geometry
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "ab1996629cfe", "method": "GET", "path": "/api/v1/governance/consent/b6fe658e-8213-45b4-a884-817b851236d9/data", "status": 404, "duration_ms": 3.5}
+PASS: other-provider-denied-non-disclosing -> {"error":{"code":"not_found","message":"Consent grant not found.","correlation_id":"ab1996629cfe"}}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "0b7fe8c52357", "method": "GET", "path": "/api/v1/governance/consent/received", "status": 200, "duration_ms": 4.7}
+PASS: received-panel -> {"items":[{"id":"b6fe658e-8213-45b4-a884-817b851236d9","owner_org":{"ref":"FARM_A","name":"Prairie Demo Farm A"},"recipient_org":{"ref":"IND_A","name":"Demo Ser
+
+===== T04 — inject clock past expiry, then revoke a fresh grant =====
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "dd8aa9a6f01c", "method": "POST", "path": "/api/v1/demo/clock", "status": 200, "duration_ms": 2.7}
+PASS: demo-clock-injected -> {"clock_now":"2027-07-01T00:00:00+00:00","injected":true}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "e0b1f79ff9f7", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 31.6}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "50b2f1e55bfe", "method": "GET", "path": "/api/v1/governance/consent/b6fe658e-8213-45b4-a884-817b851236d9/data", "status": 403, "duration_ms": 3.5}
+PASS: expired-grant-denied -> {"error":{"code":"consent_expired","message":"This consent grant expired.","correlation_id":"50b2f1e55bfe"}}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "602ff534dad3", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 32.4}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "7f24d16627bd", "method": "DELETE", "path": "/api/v1/demo/clock", "status": 200, "duration_ms": 2.4}
+{"ts": "2026-12-24T06:26:42+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "67773543934f", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 36.9}
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "ee554376edd3", "method": "POST", "path": "/api/v1/governance/consent", "status": 200, "duration_ms": 5.4}
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "92756bfc3155", "method": "POST", "path": "/api/v1/governance/consent/7cb3a998-fb39-4add-9482-731f79b1dd99/revoke", "status": 200, "duration_ms": 6.0}
+PASS: revoke-ok -> {"id":"7cb3a998-fb39-4add-9482-731f79b1dd99","owner_org":{"ref":"FARM_A","name":"Prairie Demo Farm A"},"recipient_org":{"ref":"IND_A","name":"Demo Service & Equ
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "fbee85eb738e", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 31.8}
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "62287876a520", "method": "GET", "path": "/api/v1/governance/consent/7cb3a998-fb39-4add-9482-731f79b1dd99/data", "status": 403, "duration_ms": 3.5}
+PASS: revoked-grant-denied -> {"error":{"code":"consent_revoked","message":"This consent grant was revoked.","correlation_id":"62287876a520"}}
+
+===== T05 — stale version conflict, self-promotion, nonmember mutation =====
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "78521a4b37ce", "method": "POST", "path": "/api/v1/governance/consent/7cb3a998-fb39-4add-9482-731f79b1dd99/revoke", "status": 409, "duration_ms": 3.5}
+PASS: stale-version-conflict -> {"error":{"code":"stale_version","message":"The consent grant changed; reload it and retry.","correlation_id":"78521a4b37ce","details":{"current_version":2}}}
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "d358e3df2434", "method": "GET", "path": "/api/v1/governance/members", "status": 200, "duration_ms": 3.8}
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "7141d2469cfb", "method": "PATCH", "path": "/api/v1/governance/members/bd680b23-4478-5aad-9e38-f979ad0243c4", "status": 403, "duration_ms": 4.0}
+PASS: no-self-promotion -> {"error":{"code":"self_modification_forbidden","message":"You cannot change your own membership.","correlation_id":"7141d2469cfb"}}
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "2d1545a6e97b", "method": "PATCH", "path": "/api/v1/governance/members/bd680b23-4478-5aad-9e38-f979ad0243c4", "status": 404, "duration_ms": 4.1}
+PASS: nonmember-mutation-denied -> {"error":{"code":"not_found","message":"Membership not found.","correlation_id":"2d1545a6e97b"}}
+
+===== T06 — audit trail, idempotent retries, demo isolation =====
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "e636eb7c666b", "method": "GET", "path": "/api/v1/governance/audit", "status": 200, "duration_ms": 4.9}
+PASS: audit-has-login -> {"items":[{"action":"consent.revoked","occurred_at":"2026-12-24T06:26:43.040612","actor_user_ref":"U_FARM_A_OWNER","target_type":"consent_grant","target_ref":"7
+PASS: audit-has-consent -> {"items":[{"action":"consent.revoked","occurred_at":"2026-12-24T06:26:43.040612","actor_user_ref":"U_FARM_A_OWNER","target_type":"consent_grant","target_ref":"7
+PASS: farm A audit scoped to farm A only
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "7c8d4fc8ba03", "method": "POST", "path": "/api/v1/governance/consent/7cb3a998-fb39-4add-9482-731f79b1dd99/revoke", "status": 200, "duration_ms": 3.7}
+PASS: idempotent-revoke-retry -> {"id":"7cb3a998-fb39-4add-9482-731f79b1dd99","owner_org":{"ref":"FARM_A","name":"Prairie Demo Farm A"},"recipient_org":{"ref":"IND_A","name":"Demo Service & Equ
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "d2996c4ed5b2", "method": "GET", "path": "/api/v1/governance/consent", "status": 200, "duration_ms": 4.3}
+PASS: no-duplicate-grants -> count=2
+{"ts": "2026-12-24T06:26:43+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "70ec137eeba2", "method": "GET", "path": "/api/v1/demo/personas", "status": 200, "duration_ms": 3.9}
+PASS: demo-helper-enabled-in-demo -> {"items":[{"id":"ea60f8bb-2f0f-52d3-b1b4-5a47e1bffe6b","ref":"U_FARM_A_ADVISOR","display_name":"Prairie Demo Farm A — Farm Advisor","demo_password_hint":"demo-U
+{"ts": "2026-12-24T06:26:44+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "77ab1acf8ce9", "method": "GET", "path": "/api/v1/health", "status": 200, "duration_ms": 2.9}
+{"ts": "2026-12-24T06:26:44+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "d238407be7ac", "method": "GET", "path": "/api/v1/demo/personas", "status": 403, "duration_ms": 12.0}
+PASS: demo-helper-disabled-outside-demo -> {"error":{"code":"demo_disabled","message":"Demo access is disabled outside demo mode.","correlation_id":"d238407be7ac"}}
+{"ts": "2026-12-24T06:26:44+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4f62984d6bd5", "method": "POST", "path": "/api/v1/auth/login", "status": 403, "duration_ms": 17.4}
+PASS: demo-login-disabled-outside-demo -> {"error":{"code":"demo_disabled","message":"Demo persona sign-in is disabled outside demo mode.","correlation_id":"4f62984d6bd5"}}
+
+===== Result =====
+P01 ACCEPTANCE: ALL CHECKS PASSED
+
+===== P02 — isolated acceptance database: migrate + seed =====
+INFO  [alembic.runtime.migration] Running upgrade p03_0007 -> p04_0001, P04: plan snapshots and plan results.
+  "seeded": {
+    "organizations": 6,
+    "users": 12,
+    "memberships": 12,
+    "seasons": 1,
+    "fields": 3,
+    "signals": 4
+  },
+  "seeded_at": "2026-12-24T06:26:47.114522+00:00"
+}
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "7d99138a4051", "method": "GET", "path": "/api/v1/health", "status": 200, "duration_ms": 2.9}
+
+===== T01 — CRUD season, field, resource/task and reload =====
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "ab5a98714587", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 60.2}
+PASS: login-farm-a-owner -> {"user":{"ref":"U_FARM_A_OWNER","display_name":"Prairie Demo Farm A — Farm Owner"},"org":{"ref":"FARM_A","name":"Prairie Demo Farm A","type":"FARM"},"role":"FAR
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "93090968775c", "method": "POST", "path": "/api/v1/farm/seasons", "status": 200, "duration_ms": 26.3}
+PASS: season-created-own-scope -> {"ref":"SEASON_2028","year":2028,"scope":"OWN","start_at":"2028-05-01T00:00:00+00:00","end_at":"2028-10-31T00:00:00+00:00","field_count":0}
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "8c3903861004", "method": "GET", "path": "/api/v1/farm/seasons", "status": 200, "duration_ms": 7.1}
+PASS: seasons-list-shared-demo -> {"items":[{"ref":"SEASON_2028","year":2028,"scope":"OWN","start_at":"2028-05-01T00:00:00+00:00","end_at":"2028-10-31T00:00:00+00:00","field_count":0},{"ref":"SE
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "9054ed3882f0", "method": "POST", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 10.0}
+PASS: field-created-active -> {"id":"80b980e6-ad1f-4e11-b563-646a4939a475","ref":"FX1","name":"Twin Test Field","crop":"WHEAT","declared_area_ac":95.0,"area_source":"DECLARED","area_detail":
+PASS: field-units-round-trip-declared -> {"id":"80b980e6-ad1f-4e11-b563-646a4939a475","ref":"FX1","name":"Twin Test Field","crop":"WHEAT","declared_area_ac":95.0,"area_source":"DECLARED","area_detail":
+PASS: field-computed-area-acres -> 94.36 WITHIN_TOLERANCE
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "cd87373aa209", "method": "GET", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 9.9}
+PASS: field-reloads-in-list -> {"items":[{"id":"b0904985-44a0-50c5-9f20-672151653c1a","ref":"F1","name":"North Demo Field","crop":"WHEAT","declared_area_ac":80.0,"area_source":"DECLARED","are
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "1dfd51a7c2bf", "method": "PATCH", "path": "/api/v1/farm/fields/FX1", "status": 200, "duration_ms": 9.4}
+PASS: field-update-version-bump -> {"id":"80b980e6-ad1f-4e11-b563-646a4939a475","ref":"FX1","name":"Renamed Twin","crop":"WHEAT","declared_area_ac":95.0,"area_source":"DECLARED","area_detail":{"d
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "d8fb6da5b96d", "method": "PATCH", "path": "/api/v1/farm/fields/FX1", "status": 409, "duration_ms": 3.6}
+PASS: field-stale-version-conflict -> stale_version
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "2ab4537cd22a", "method": "POST", "path": "/api/v1/farm/machines", "status": 200, "duration_ms": 15.2}
+PASS: machine-created-rate-unit -> {"id":"3ad0dd43-1cd8-4c48-bdcf-d002ee0f9868","ref":"M9","name":"Test Swather","equipment_type":"SWATHER","capabilities":["HARVEST","MOW"],"rate_ac_per_h":25.5,"
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "2d5aa018a865", "method": "GET", "path": "/api/v1/farm/machines", "status": 200, "duration_ms": 3.8}
+PASS: machine-reloads -> {"items":[{"id":"9f08aa98-578b-592f-a81e-129d035b50b1","ref":"C1","name":"Demo combine C1","equipment_type":"COMBINE","capabilities":["HARVEST"],"rate_ac_per_h"
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "0080e75e8b90", "method": "POST", "path": "/api/v1/farm/tasks", "status": 200, "duration_ms": 11.1}
+PASS: task-created-pending -> {"id":"a8a36163-78ee-48b4-b258-c8031f30e9b1","ref":"TX1","field_ref":"F1","operation":"HARVEST","required_area_ac":80.0,"remaining_area_ac":80.0,"area_unit":"ac
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "a7f4cc7255fd", "method": "PATCH", "path": "/api/v1/farm/tasks/TX1", "status": 200, "duration_ms": 9.2}
+PASS: task-completion-remaining -> {"id":"a8a36163-78ee-48b4-b258-c8031f30e9b1","ref":"TX1","field_ref":"F1","operation":"HARVEST","required_area_ac":80.0,"remaining_area_ac":20.0,"area_unit":"ac
+PASS: task-in-progress -> {"id":"a8a36163-78ee-48b4-b258-c8031f30e9b1","ref":"TX1","field_ref":"F1","operation":"HARVEST","required_area_ac":80.0,"remaining_area_ac":20.0,"area_unit":"ac
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "cb8665aa24b0", "method": "POST", "path": "/api/v1/farm/fields/F1/readiness", "status": 200, "duration_ms": 11.1}
+PASS: readiness-recorded -> {"status":"READY","observed_at":"2026-12-24T06:26:48.694375+00:00","moisture_pct":14.5,"notes":null,"source":"USER_CONFIRMED","confirmed_by":"user","recorded_at
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "709467c4de46", "method": "GET", "path": "/api/v1/farm/fields/F1", "status": 200, "duration_ms": 4.8}
+PASS: readiness-on-field-detail -> {"id":"b0904985-44a0-50c5-9f20-672151653c1a","ref":"F1","name":"North Demo Field","crop":"WHEAT","declared_area_ac":80.0,"area_source":"DECLARED","area_detail":
+
+===== T02 — import valid synthetic GeoJSON/CSV preview then commit and retry =====
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "9095632210b3", "method": "GET", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 4.9}
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "947d4a1f4ed8", "method": "POST", "path": "/api/v1/farm/import/preview", "status": 200, "duration_ms": 8.9}
+PASS: preview-writes-zero -> {"source_hash":"4c61da954ab58923b6281eeb47a70940d6e00bc364d7e1115f012f6825cfd949","parsed":1,"valid_count":1,"invalid":[],"duplicates":[],"warnings":[],"repeat_
+PASS: preview-valid-count -> {"source_hash":"4c61da954ab58923b6281eeb47a70940d6e00bc364d7e1115f012f6825cfd949","parsed":1,"valid_count":1,"invalid":[],"duplicates":[],"warnings":[],"repeat_
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "f934a174ec7b", "method": "GET", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 4.9}
+PASS: preview-changed-nothing -> 3 == 3
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "cc9abb0dabc3", "method": "POST", "path": "/api/v1/farm/import/commit", "status": 200, "duration_ms": 7.9}
+PASS: commit-creates-one -> {"created":1,"rows":[{"ref":"FX9","result":"created"}],"invalid":[],"duplicates":[],"warnings":[],"source_hash":"4c61da954ab58923b6281eeb47a70940d6e00bc364d7e11
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "86b98c5b6555", "method": "GET", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 6.7}
+PASS: commit-landed-one-row -> before 3 after 4
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "e0242462457e", "method": "POST", "path": "/api/v1/farm/import/commit", "status": 409, "duration_ms": 4.8}
+PASS: repeat-source-recognized -> repeat_source
+{"ts": "2026-12-24T06:26:48+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "3b9c7295f14d", "method": "GET", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 5.5}
+PASS: repeat-wrote-nothing -> 4 == 4
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "b147a15475e6", "method": "POST", "path": "/api/v1/farm/import/preview", "status": 200, "duration_ms": 3.5}
+PASS: csv-preview-valid -> {"source_hash":"d0645cf440a91bc35d447f2894b1f7a8ad137b434b0bd00d3917cdaf0536d976","parsed":1,"valid_count":1,"invalid":[],"duplicates":[],"warnings":[],"repeat_
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4244c8a37adb", "method": "POST", "path": "/api/v1/farm/import/commit", "status": 200, "duration_ms": 5.1}
+PASS: csv-commit-creates -> {"created":1,"rows":[{"ref":"MCSV1","result":"created"}],"invalid":[],"duplicates":[],"warnings":[],"source_hash":"d0645cf440a91bc35d447f2894b1f7a8ad137b434b0bd
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "acb2ba06b232", "method": "GET", "path": "/api/v1/farm/machines", "status": 200, "duration_ms": 2.9}
+PASS: csv-machine-reloads -> {"items":[{"id":"9f08aa98-578b-592f-a81e-129d035b50b1","ref":"C1","name":"Demo combine C1","equipment_type":"COMBINE","capabilities":["HARVEST"],"rate_ac_per_h"
+
+===== T03 — invalid/self-intersecting polygon, invalid CRS, negative values, end before start =====
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "5dce6deb801f", "method": "POST", "path": "/api/v1/farm/import/preview", "status": 200, "duration_ms": 4.1}
+PASS: self-intersecting-rejected-row -> {"source_hash":"a5f068ac8382644c11b4f9a0c362a72ecef0fd246f80447b7c2a58b9ee09ac4b","parsed":1,"valid_count":0,"invalid":[{"row":1,"field":"geometry","message":"R
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "5a166e9745de", "method": "POST", "path": "/api/v1/farm/import/preview", "status": 200, "duration_ms": 3.5}
+PASS: invalid-crs-rejected -> {"source_hash":"4c61da954ab58923b6281eeb47a70940d6e00bc364d7e1115f012f6825cfd949","parsed":1,"valid_count":0,"invalid":[{"row":1,"field":"crs","message":"Unsupp
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "1d2e8f6c291c", "method": "POST", "path": "/api/v1/farm/fields", "status": 422, "duration_ms": 2.6}
+PASS: negative-acreage-rejected -> validation
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "62f5882a53d1", "method": "POST", "path": "/api/v1/farm/machines", "status": 422, "duration_ms": 2.6}
+PASS: negative-rate-rejected -> validation
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "583ad7afda22", "method": "POST", "path": "/api/v1/farm/tasks", "status": 422, "duration_ms": 2.6}
+PASS: end-before-start-rejected -> {"error":{"code":"validation","message":"Task window end must be after start.","correlation_id":"583ad7afda22","details":{"window_end_at":"end_before_start"}}}
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "0043e5fe6cfa", "method": "GET", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 6.0}
+PASS: state-intact-after-rejections -> 4 == 4
+
+===== T04 — declared vs calculated area beyond tolerance =====
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "343e6655d459", "method": "POST", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 5.9}
+PASS: discrepancy-review-required -> {"id":"70304680-c0ff-46fd-8083-bbca683fba2c","ref":"FDIFF","name":"Discrepancy Field","crop":"WHEAT","declared_area_ac":50.0,"area_source":"DECLARED","area_deta
+PASS: discrepancy-both-values -> {"id":"70304680-c0ff-46fd-8083-bbca683fba2c","ref":"FDIFF","name":"Discrepancy Field","crop":"WHEAT","declared_area_ac":50.0,"area_source":"DECLARED","area_deta
+PASS: computed-area-not-degrees-squared -> acres: 94.4 diff_pct: 88.8
+
+===== T05 — offline basemap data available, overlap handling, no double count =====
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "bbc53d798805", "method": "GET", "path": "/api/v1/farm/export.geojson", "status": 200, "duration_ms": 5.3}
+PASS: offline-geometry-available-for-map -> {"features": [{"geometry": {"coordinates": [[[-106.7, 52.0], [-106.69, 52.0], [-106.69, 52.005], [-106.7, 52.005], [-106.7, 52.0]]], "type": "Polygon"}, "proper
+PASS: export-notice-synthetic -> {"features": [{"geometry": {"coordinates": [[[-106.7, 52.0], [-106.69, 52.0], [-106.69, 52.005], [-106.7, 52.005], [-106.7, 52.0]]], "type": "Polygon"}, "proper
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "2630319e7c21", "method": "POST", "path": "/api/v1/farm/fields", "status": 409, "duration_ms": 4.7}
+PASS: same-season-overlap-review-gate -> overlap_review_required
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "bf767914ed38", "method": "POST", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 6.2}
+PASS: intentional-overlap-accepted-with-flag -> {"id":"4b56c4e9-b22e-4158-909a-640bced388a4","ref":"FOVER","name":"Overlapping Field","crop":"WHEAT","declared_area_ac":200.0,"area_source":"DECLARED","area_det
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "dd335d027e59", "method": "POST", "path": "/api/v1/farm/seasons", "status": 200, "duration_ms": 4.7}
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "bc5a9209ed85", "method": "POST", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 4.8}
+PASS: different-season-no-overlap-warning -> {"id":"2972dfb1-6617-4993-9bfa-5f4e98b180f7","ref":"FPREV","name":"Previous Season","crop":"CANOLA","declared_area_ac":200.0,"area_source":"DECLARED","area_deta
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "9c44c0387856", "method": "GET", "path": "/api/v1/farm/summary", "status": 200, "duration_ms": 14.4}
+PASS: summary-acreage-counts-each-field-once -> {"org_ref":"FARM_A","display_timezone":"America/Regina","acreage":{"declared_total_ac":800.0,"computed_total_ac":660.04,"review_count":5,"area_unit":"ac","by_se
+PASS: summary-overlap-pair-surfaced -> overlap pair surfaced
+
+===== T06 — farm B imports/exports farm A ID: denied, audited, no leak =====
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "af946187ba92", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 35.8}
+PASS: login-farm-b -> {"user":{"ref":"U_FARM_B_OWNER","display_name":"Prairie Demo Farm B — Farm Owner"},"org":{"ref":"FARM_B","name":"Prairie Demo Farm B","type":"FARM"},"role":"FAR
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "854303f66556", "method": "POST", "path": "/api/v1/farm/import/preview", "status": 200, "duration_ms": 4.1}
+PASS: farm-b-cannot-import-farm-a-field -> {"source_hash":"926f6a106480756a0272e0515c17b266182629089aedd269adf94c81a60b713d","parsed":1,"valid_count":0,"invalid":[{"row":2,"field":"field_ref","message":"
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "94404f2becd2", "method": "GET", "path": "/api/v1/farm/tasks", "status": 200, "duration_ms": 4.4}
+PASS: farm-b-nothing-written -> 0 == 0
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "fbf95ddde8c5", "method": "GET", "path": "/api/v1/farm/export.csv", "status": 200, "duration_ms": 5.7}
+PASS: farm B CSV export contains only own rows
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4884fa9c7529", "method": "GET", "path": "/api/v1/farm/export.geojson", "status": 200, "duration_ms": 3.8}
+PASS: farm-b-geojson-own-org-only -> {"features": [{"geometry": {"coordinates": [[[-106.74, 52.02], [-106.735, 52.02], [-106.735, 52.025], [-106.74, 52.025], [-106.74, 52.02]]], "type": "Polygon"},
+PASS: farm B GeoJSON export has no farm A field refs
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "83abdb1d5d77", "method": "GET", "path": "/api/v1/farm/fields/F1", "status": 404, "duration_ms": 2.9}
+PASS: farm-b-direct-field-404 -> not_found
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "7db23cd0af75", "method": "GET", "path": "/api/v1/governance/audit", "status": 200, "duration_ms": 4.9}
+PASS: farm-b-export-audited -> {"items":[{"action":"farm.exported","occurred_at":"2026-12-24T06:26:49.508005","actor_user_ref":"U_FARM_B_OWNER","target_type":"farm_export","target_ref":"FARM_
+
+===== Review-01 — Task 1: geometry update persists computed acreage =====
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "f877b8e962e8", "method": "PATCH", "path": "/api/v1/farm/fields/FX1", "status": 200, "duration_ms": 9.7}
+PASS: geometry-update-recalculates -> {"id":"80b980e6-ad1f-4e11-b563-646a4939a475","ref":"FX1","name":"Renamed Twin","crop":"WHEAT","declared_area_ac":95.0,"area_source":"DECLARED","area_detail":{"d
+PASS: geometry-update-review-status -> ok materially-smaller 23.6 REVIEW_REQUIRED
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "5a651ba861ed", "method": "GET", "path": "/api/v1/farm/fields/FX1", "status": 200, "duration_ms": 5.9}
+PASS: geometry-update-persists-after-reload -> {"id":"80b980e6-ad1f-4e11-b563-646a4939a475","ref":"FX1","name":"Renamed Twin","crop":"WHEAT","declared_area_ac":95.0,"area_source":"DECLARED","area_detail":{"d
+PASS: declared-area-unchanged -> {"id":"80b980e6-ad1f-4e11-b563-646a4939a475","ref":"FX1","name":"Renamed Twin","crop":"WHEAT","declared_area_ac":95.0,"area_source":"DECLARED","area_detail":{"d
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "3e6c492ebbd7", "method": "GET", "path": "/api/v1/farm/summary", "status": 200, "duration_ms": 7.4}
+PASS: summary-has-season-scope -> {"org_ref":"FARM_A","display_timezone":"America/Regina","acreage":{"declared_total_ac":800.0,"computed_total_ac":589.28,"review_count":6,"area_unit":"ac","by_se
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4b5b598c3c9e", "method": "POST", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 5.5}
+PASS: field-created-for-reactivation -> {"id":"903b1043-a30c-48ab-b196-4a27d4cf5dfb","ref":"FRCT","name":"Reactivation Test","crop":"WHEAT","declared_area_ac":100.0,"area_source":"DECLARED","area_deta
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "bc8fd50f3137", "method": "PATCH", "path": "/api/v1/farm/fields/FRCT", "status": 200, "duration_ms": 10.1}
+PASS: field-archived -> {"id":"903b1043-a30c-48ab-b196-4a27d4cf5dfb","ref":"FRCT","name":"Reactivation Test","crop":"WHEAT","declared_area_ac":100.0,"area_source":"DECLARED","area_deta
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "8964efe50c31", "method": "PATCH", "path": "/api/v1/farm/fields/FRCT", "status": 409, "duration_ms": 4.4}
+PASS: reactivation-overlap-gate -> overlap_review_required
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "1482adc8aa78", "method": "PATCH", "path": "/api/v1/farm/fields/FRCT", "status": 200, "duration_ms": 9.6}
+PASS: reactivation-with-acknowledgement -> {"id":"903b1043-a30c-48ab-b196-4a27d4cf5dfb","ref":"FRCT","name":"Reactivation Test","crop":"WHEAT","declared_area_ac":100.0,"area_source":"DECLARED","area_deta
+
+===== Review-01 — Task 4: organization-scoped references =====
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "fd31389833f7", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 33.4}
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "87b7839b3042", "method": "POST", "path": "/api/v1/farm/machines", "status": 200, "duration_ms": 4.5}
+PASS: farm-b-creates-identical-ref -> {"id":"d306316e-32fa-49d0-a4fc-a66b381a986d","ref":"C1","name":"Farm B Machine","equipment_type":"COMBINE","capabilities":["HARVEST"],"rate_ac_per_h":30.0,"rate
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "15c9b8e0a0e6", "method": "POST", "path": "/api/v1/farm/machines", "status": 409, "duration_ms": 3.3}
+PASS: same-org-duplicate-ref-rejected -> duplicate_ref
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "af9a255eef8d", "method": "PATCH", "path": "/api/v1/farm/machines/C1", "status": 200, "duration_ms": 5.8}
+PASS: farm B patch edits only its own machine C1
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "2a118d6411f1", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 33.5}
+
+===== Review-01 — Task 5: lifecycle integrity (CAS + transitions) =====
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "9296473447d6", "method": "PATCH", "path": "/api/v1/farm/tasks/F2", "status": 200, "duration_ms": 5.4}
+PASS: cas-first-writer-wins -> {"id":"3fbb43d0-615a-5dd6-9ff4-a5271184406c","ref":"F2","field_ref":"F2","operation":"HARVEST","required_area_ac":80.0,"remaining_area_ac":40.0,"area_unit":"ac"
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "e05dc5c00006", "method": "PATCH", "path": "/api/v1/farm/tasks/F2", "status": 409, "duration_ms": 3.2}
+PASS: cas-second-writer-loses -> stale_version
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "522662becd90", "method": "PATCH", "path": "/api/v1/farm/tasks/F2", "status": 200, "duration_ms": 5.5}
+PASS: task-finishes-to-done -> {"id":"3fbb43d0-615a-5dd6-9ff4-a5271184406c","ref":"F2","field_ref":"F2","operation":"HARVEST","required_area_ac":80.0,"remaining_area_ac":0.0,"area_unit":"ac",
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "603e118f93f9", "method": "PATCH", "path": "/api/v1/farm/tasks/F2", "status": 409, "duration_ms": 3.1}
+PASS: done-cannot-return-to-pending -> invalid_transition
+
+===== Review-02 — Task 1: geospatial correctness gaps =====
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "61d4c845e475", "method": "POST", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 5.8}
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4d8cad54b3d4", "method": "POST", "path": "/api/v1/farm/fields", "status": 409, "duration_ms": 4.8}
+PASS: horizontally-offset-rectangles-overlap -> overlap_review_required
+{"ts": "2026-12-24T06:26:49+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "ddbd1114a44f", "method": "POST", "path": "/api/v1/farm/fields", "status": 422, "duration_ms": 2.5}
+PASS: tiny-geometry-structured-rejection -> invalid_geometry
+
+===== Review-02 — Task 2: demo-season reset and disposable imports =====
+{"ts": "2026-12-24T06:26:50+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "5a5274c9dd98", "method": "POST", "path": "/api/v1/farm/seasons", "status": 200, "duration_ms": 4.1}
+PASS: demo-season-created -> {"ref":"SEASON_R2","year":2028,"scope":"OWN","start_at":null,"end_at":null,"field_count":0}
+{"ts": "2026-12-24T06:26:50+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "20b59cd530e4", "method": "POST", "path": "/api/v1/farm/fields", "status": 200, "duration_ms": 4.8}
+PASS: field-on-demo-season-created -> {"id":"eff171c9-2f3d-4273-b9e4-9e7822598a0c","ref":"FR2","name":"Demo Season Field","crop":"WHEAT","declared_area_ac":95.0,"area_source":"DECLARED","area_detail
+{"ts": "2026-12-24T06:26:50+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "1316355cea6d", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 32.6}
+{"ts": "2026-12-24T06:26:50+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "6e4fa0dcf459", "method": "POST", "path": "/api/v1/demo/reset", "status": 200, "duration_ms": 415.5}
+PASS: demo-season-reset-succeeds -> {"status":"reset","previous_seed":{"fixture":"master-plan/fixtures/seed_scenario.json","fixture_sha256":"4e79cc6e4bcd00bf905e5da3845107e91ace3e6351fade1ab5e59fc
+{"ts": "2026-12-24T06:26:50+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "53ac1d4e5a0c", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 32.0}
+{"ts": "2026-12-24T06:26:50+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "3fca5dced5df", "method": "GET", "path": "/api/v1/farm/seasons", "status": 200, "duration_ms": 3.4}
+PASS: demo season removed by reset
+{"ts": "2026-12-24T06:26:50+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4475d1f8d284", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 31.9}
+
+===== Result =====
+P02 ACCEPTANCE: ALL CHECKS PASSED
+
+===== P03 — isolated acceptance database: migrate + seed =====
+INFO  [alembic.runtime.migration] Running upgrade p03_0007 -> p04_0001, P04: plan snapshots and plan results.
+  "seeded": {
+    "organizations": 6,
+    "users": 12,
+    "memberships": 12,
+    "seasons": 1,
+    "fields": 3,
+    "signals": 4
+  },
+  "seeded_at": "2026-12-24T06:26:53.068899+00:00"
+}
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "87330a941342", "method": "GET", "path": "/api/v1/health", "status": 200, "duration_ms": 2.9}
+
+===== T01 — fresh + confirmed ready + allowed rule; hard closure =====
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "2cb5f3f03e61", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 58.0}
+PASS: login-farm-a-owner -> {"user":{"ref":"U_FARM_A_OWNER","display_name":"Prairie Demo Farm A — Farm Owner"},"org":{"ref":"FARM_A","name":"Prairie Demo Farm A","type":"FARM"},"role":"FAR
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "ffe391518ed6", "method": "POST", "path": "/api/v1/signals/refresh", "status": 200, "duration_ms": 49.4}
+PASS: authorized-refresh-synthetic -> {"mode":"SYNTHETIC","state":"OK","ok":true,"inserted":2,"invalidated_windows":0,"error":null,"now":"2026-12-24T06:26:54.446588+00:00"}
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "e6775b012f19", "method": "POST", "path": "/api/v1/signals/readiness", "status": 200, "duration_ms": 9.5}
+PASS: readiness-confirmed -> {"field_ref":"F1","status":"READY","observed_at":"2026-12-24T06:26:54.468985+00:00","moisture_pct":null,"windows_marked_stale":0,"confirmed_by":"U_FARM_A_OWNER"
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "853406173761", "method": "POST", "path": "/api/v1/signals/windows/evaluate", "status": 200, "duration_ms": 12.8}
+PASS: eligible-candidate-with-reasons -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+PASS: candidate-not-approval -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+PASS: fresh-signal-reason -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "a3317a58283c", "method": "POST", "path": "/api/v1/signals/windows/evaluate", "status": 200, "duration_ms": 6.1}
+PASS: hard-closure-second-slot-ineligible -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+PASS: hard-closure-reason -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+
+===== T03 — manual hypothetical scenario when signals are missing =====
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "73e5ad34507e", "method": "POST", "path": "/api/v1/signals/windows/hypothetical", "status": 200, "duration_ms": 5.6}
+PASS: hypothetical-allowed -> {"id":"abfabbb2-ae41-4a8b-9fb8-dc2a92f6391f","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T06:00:00+00:00","slot_end_at":"20
+PASS: hypothetical-not-execution-ready -> {"id":"abfabbb2-ae41-4a8b-9fb8-dc2a92f6391f","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T06:00:00+00:00","slot_end_at":"20
+PASS: hypothetical-manual-assumption -> {"id":"abfabbb2-ae41-4a8b-9fb8-dc2a92f6391f","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T06:00:00+00:00","slot_end_at":"20
+
+===== T04 — signals_case baseline on chronological split (computed, not hardcoded) =====
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "63151d3bb548", "method": "POST", "path": "/api/v1/signals/evaluation/run", "status": 200, "duration_ms": 7.6}
+PASS: baseline-completed -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+PASS: train-rate-0.5 -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+PASS: brier-0.25 -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+PASS: samples-4-and-2 -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+PASS: coverage-100 -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+PASS: lineage-sha -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"COMPLETED","train_count":4,"test_count":2,"total_reco
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "8f883d9f8efd", "method": "POST", "path": "/api/v1/signals/evaluation/run", "status": 200, "duration_ms": 4.7}
+PASS: insufficient-data-explicit -> {"method":"constant empirical train rate","model":{"kind":"constant_empirical_rate","version":1},"status":"INSUFFICIENT_DATA","train_count":2,"test_count":0,"to
+
+===== T05 — change readiness then inspect previous window/version =====
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "e7e556acfbef", "method": "POST", "path": "/api/v1/signals/readiness", "status": 200, "duration_ms": 6.1}
+PASS: readiness-change-recorded -> {"field_ref":"F1","status":"NOT_READY","observed_at":"2026-12-24T06:26:54.607040+00:00","moisture_pct":null,"windows_marked_stale":5,"confirmed_by":"U_FARM_A_OW
+PASS: previous-windows-stale -> {"field_ref":"F1","status":"NOT_READY","observed_at":"2026-12-24T06:26:54.607040+00:00","moisture_pct":null,"windows_marked_stale":5,"confirmed_by":"U_FARM_A_OW
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "54b82741de91", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 9.1}
+PASS: stale-marker-retained -> {"items":[{"id":"abfabbb2-ae41-4a8b-9fb8-dc2a92f6391f","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T06:00:00+00:00","slot_e
+PASS: stale-reason-retained -> {"items":[{"id":"abfabbb2-ae41-4a8b-9fb8-dc2a92f6391f","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T06:00:00+00:00","slot_e
+PASS: prior-result-traceable -> {"items":[{"id":"abfabbb2-ae41-4a8b-9fb8-dc2a92f6391f","field_ref":"F1","rule_id":"DEMO_R1","rule_version":1,"slot_start_at":"2026-12-24T06:00:00+00:00","slot_e
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "12f1551f7907", "method": "GET", "path": "/api/v1/governance/audit", "status": 200, "duration_ms": 5.2}
+
+===== change event recorded transactionally (asserted in integration tests) =====
+
+===== T06 — public adapter disabled, farm B requests A observations (demo stays useful offline) =====
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "3e404bfa5e7c", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 34.8}
+PASS: login-farm-b-owner -> {"user":{"ref":"U_FARM_B_OWNER","display_name":"Prairie Demo Farm B — Farm Owner"},"org":{"ref":"FARM_B","name":"Prairie Demo Farm B","type":"FARM"},"role":"FAR
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "5b000ef3748c", "method": "GET", "path": "/api/v1/signals/readiness", "status": 404, "duration_ms": 3.3}
+PASS: farm-b-cannot-read-farm-a-field -> not_found
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "56b7e511d6ac", "method": "GET", "path": "/api/v1/signals/windows", "status": 404, "duration_ms": 3.1}
+PASS: farm-b-cannot-read-farm-a-windows -> not_found
+{"ts": "2026-12-24T06:26:54+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "429f0a488ad6", "method": "GET", "path": "/api/v1/signals/current", "status": 200, "duration_ms": 6.1}
+PASS: farm-b-own-offline-demo-works -> {"mode":"SYNTHETIC","now":"2026-12-24T06:26:54.759484+00:00","retrieval_state":"OK","last_success_at":"2026-12-24T06:26:53.058564+00:00","items":[{"id":"6aa7232
+PASS: farm-b-own-signal-present -> {"mode":"SYNTHETIC","now":"2026-12-24T06:26:54.759484+00:00","retrieval_state":"OK","last_success_at":"2026-12-24T06:26:53.058564+00:00","items":[{"id":"6aa7232
+
+===== T02 — stale/missing weather, unknown readiness, source fails (UNAVAILABLE mode) =====
+{"ts": "2026-12-24T06:26:55+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "44b6149a8d0a", "method": "GET", "path": "/api/v1/health", "status": 200, "duration_ms": 3.0}
+{"ts": "2026-12-24T06:26:56+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "f408912aedc8", "method": "POST", "path": "/api/v1/signals/refresh", "status": 200, "duration_ms": 76.3}
+PASS: unavailable-state-explicit -> {"mode":"UNAVAILABLE","state":"UNAVAILABLE","ok":false,"inserted":0,"invalidated_windows":0,"error":"weather source unavailable; no data retrieved and no synthe
+PASS: unavailable-no-fabrication -> {"mode":"UNAVAILABLE","state":"UNAVAILABLE","ok":false,"inserted":0,"invalidated_windows":0,"error":"weather source unavailable; no data retrieved and no synthe
+PASS: unavailable-error-retained -> {"mode":"UNAVAILABLE","state":"UNAVAILABLE","ok":false,"inserted":0,"invalidated_windows":0,"error":"weather source unavailable; no data retrieved and no synthe
+{"ts": "2026-12-24T06:26:56+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "f90773be2f9c", "method": "GET", "path": "/api/v1/signals/current", "status": 200, "duration_ms": 7.4}
+PASS: unavailable-cached-source-retained -> {"mode":"UNAVAILABLE","now":"2026-12-24T06:26:56.098772+00:00","retrieval_state":"UNAVAILABLE","last_success_at":"2026-12-24T06:26:54.446588+00:00","items":[{"i
+PASS: unavailable-retrieval-state -> {"mode":"UNAVAILABLE","now":"2026-12-24T06:26:56.098772+00:00","retrieval_state":"UNAVAILABLE","last_success_at":"2026-12-24T06:26:54.446588+00:00","items":[{"i
+
+===== T02/T06 — public adapter disabled: honest error, never silent synthetic =====
+{"ts": "2026-12-24T06:26:57+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "a940a46c17a2", "method": "GET", "path": "/api/v1/health", "status": 200, "duration_ms": 2.7}
+{"ts": "2026-12-24T06:26:57+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "52fb4c64d30d", "method": "POST", "path": "/api/v1/signals/refresh", "status": 200, "duration_ms": 61.1}
+PASS: public-disabled-error -> {"mode":"PUBLIC","state":"ERROR","ok":false,"inserted":0,"invalidated_windows":0,"error":"public adapter disabled: no live connector is configured in this envir
+PASS: public-disabled-message -> {"mode":"PUBLIC","state":"ERROR","ok":false,"inserted":0,"invalidated_windows":0,"error":"public adapter disabled: no live connector is configured in this envir
+{"ts": "2026-12-24T06:26:57+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "fa9e87b23304", "method": "GET", "path": "/api/v1/signals/current", "status": 200, "duration_ms": 6.7}
+PASS: public-mode-honest-missing -> {"mode":"PUBLIC","now":"2026-12-24T06:26:57.429172+00:00","retrieval_state":"ERROR","last_success_at":"2026-12-24T06:26:54.446588+00:00","items":[{"variable":"a
+PASS: public-no-synthetic-substitution -> {"mode":"PUBLIC","now":"2026-12-24T06:26:57.429172+00:00","retrieval_state":"ERROR","last_success_at":"2026-12-24T06:26:54.446588+00:00","items":[{"variable":"a
+
+===== Result =====
+P03 ACCEPTANCE: ALL CHECKS PASSED
+
+===== P04 — isolated acceptance database: migrate + seed (PUBLIC signals mode) =====
+INFO  [alembic.runtime.migration] Running upgrade p03_0007 -> p04_0001, P04: plan snapshots and plan results.
+  "seeded": {
+    "organizations": 6,
+    "users": 12,
+    "memberships": 12,
+    "seasons": 1,
+    "fields": 3,
+    "signals": 4
+  },
+  "seeded_at": "2026-12-24T06:27:00.018679+00:00"
+}
+{"ts": "2026-12-24T06:27:01+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "e81e3068325a", "method": "GET", "path": "/api/v1/health", "status": 200, "duration_ms": 3.0}
+
+===== login (farm A owner) =====
+{"ts": "2026-12-24T06:27:01+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "b027588e2f4b", "method": "POST", "path": "/api/v1/auth/login", "status": 200, "duration_ms": 64.3}
+PASS: login-farm-a-owner -> {"user":{"ref":"U_FARM_A_OWNER","display_name":"Prairie Demo Farm A — Farm Owner"},"org":{"ref":"FARM_A","name":"Prairie Demo Farm A","type":"FARM"},"role":"FAR
+
+===== T01 — reference fixture BASELINE: 160 ac fulfilled, 0 unmet, ≤40 ac/slot =====
+{"ts": "2026-12-24T06:27:01+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "28b96cfc0697", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 52.7}
+PASS: t01-status-ok -> {"id":"plan-4c699f69-124d-4377-aa0e-dd1f8bc316a5","snapshot_id":"snap-afaf3bfc-3f74-48cd-9ec2-4b36c352143d","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t01-fulfilled-160 -> {"id":"plan-4c699f69-124d-4377-aa0e-dd1f8bc316a5","snapshot_id":"snap-afaf3bfc-3f74-48cd-9ec2-4b36c352143d","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t01-unmet-0 -> {"id":"plan-4c699f69-124d-4377-aa0e-dd1f8bc316a5","snapshot_id":"snap-afaf3bfc-3f74-48cd-9ec2-4b36c352143d","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t01-f1-80 -> {"id":"plan-4c699f69-124d-4377-aa0e-dd1f8bc316a5","snapshot_id":"snap-afaf3bfc-3f74-48cd-9ec2-4b36c352143d","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t02-f2-80 -> {"id":"plan-4c699f69-124d-4377-aa0e-dd1f8bc316a5","snapshot_id":"snap-afaf3bfc-3f74-48cd-9ec2-4b36c352143d","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t01-verified -> {"id":"plan-4c699f69-124d-4377-aa0e-dd1f8bc316a5","snapshot_id":"snap-afaf3bfc-3f74-48cd-9ec2-4b36c352143d","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t01-no-optimality-claim -> {"id":"plan-4c699f69-124d-4377-aa0e-dd1f8bc316a5","snapshot_id":"snap-afaf3bfc-3f74-48cd-9ec2-4b36c352143d","version":1,"plan_type":"IMPROVED","status":"OK","cr
+
+===== T02 — fixture OUTAGE slots 1–2: 80 ac fulfilled, 80 unmet, no work in outage =====
+{"ts": "2026-12-24T06:27:01+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "1b8d781a97a0", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 5.3}
+PASS: t02-status-partial -> {"id":"plan-b43b0a2c-36ec-4356-9017-2bf936f0e7e9","snapshot_id":"snap-34ec5063-80db-4d2f-961d-2117a8b13cf8","version":1,"plan_type":"IMPROVED","status":"PARTIAL
+PASS: t02-fulfilled-80 -> {"id":"plan-b43b0a2c-36ec-4356-9017-2bf936f0e7e9","snapshot_id":"snap-34ec5063-80db-4d2f-961d-2117a8b13cf8","version":1,"plan_type":"IMPROVED","status":"PARTIAL
+PASS: t02-unmet-80 -> {"id":"plan-b43b0a2c-36ec-4356-9017-2bf936f0e7e9","snapshot_id":"snap-34ec5063-80db-4d2f-961d-2117a8b13cf8","version":1,"plan_type":"IMPROVED","status":"PARTIAL
+PASS: t02-f1-40 -> {"id":"plan-b43b0a2c-36ec-4356-9017-2bf936f0e7e9","snapshot_id":"snap-34ec5063-80db-4d2f-961d-2117a8b13cf8","version":1,"plan_type":"IMPROVED","status":"PARTIAL
+PASS: t02-f2-40 -> {"id":"plan-b43b0a2c-36ec-4356-9017-2bf936f0e7e9","snapshot_id":"snap-34ec5063-80db-4d2f-961d-2117a8b13cf8","version":1,"plan_type":"IMPROVED","status":"PARTIAL
+PASS: t02-no-work-during-outage -> clean
+
+===== T03 — fixture CONTRACTOR machine+operator slots 1–2: full 160 restored =====
+{"ts": "2026-12-24T06:27:01+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "a7a0dc02adc3", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 5.3}
+PASS: t03-status-ok -> {"id":"plan-1fb4a52e-2328-4265-95dd-a7d5f1cf7169","snapshot_id":"snap-d55452f5-6bbf-4689-bc45-8df545436d31","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t03-fulfilled-160 -> {"id":"plan-1fb4a52e-2328-4265-95dd-a7d5f1cf7169","snapshot_id":"snap-d55452f5-6bbf-4689-bc45-8df545436d31","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t03-unmet-0 -> {"id":"plan-1fb4a52e-2328-4265-95dd-a7d5f1cf7169","snapshot_id":"snap-d55452f5-6bbf-4689-bc45-8df545436d31","version":1,"plan_type":"IMPROVED","status":"OK","cr
+PASS: t03-verified-no-duplicates -> {"id":"plan-1fb4a52e-2328-4265-95dd-a7d5f1cf7169","snapshot_id":"snap-d55452f5-6bbf-4689-bc45-8df545436d31","version":1,"plan_type":"IMPROVED","status":"OK","cr
+
+===== T04 — invalid inputs rejected structurally; honest unmet otherwise =====
+{"ts": "2026-12-24T06:27:01+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "322cc07c463b", "method": "POST", "path": "/api/v1/plans/generate", "status": 422, "duration_ms": 2.8}
+PASS: t04-negative-rate-rejected -> {"error":{"code":"invalid_input","message":"machine C1 rate_ac_per_h must be positive","correlation_id":"322cc07c463b","details":{"field":"machine C1 rate_ac_pe
+PASS: t04-negative-rate-is-the-specific-defect -> {"error":{"code":"invalid_input","message":"machine C1 rate_ac_per_h must be positive","correlation_id":"322cc07c463b","details":{"field":"machine C1 rate_ac_pe
+{"ts": "2026-12-24T06:27:01+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "75af4e4421e0", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 4.7}
+PASS: t04-unready-field-honest-unmet -> {"id":"plan-dce64f69-2c6a-49a7-bbf4-1f9f2467344d","snapshot_id":"snap-60a30522-4dba-4c0d-ad61-ee86462c6a58","version":1,"plan_type":"IMPROVED","status":"NO_FEAS
+PASS: t04-unready-no-work -> {"id":"plan-dce64f69-2c6a-49a7-bbf4-1f9f2467344d","snapshot_id":"snap-60a30522-4dba-4c0d-ad61-ee86462c6a58","version":1,"plan_type":"IMPROVED","status":"NO_FEAS
+{"ts": "2026-12-24T06:27:01+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "5f09026d4351", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 4.6}
+PASS: t04-no-matching-operator-unmet -> {"id":"plan-b95622c4-4369-48e9-8d88-88f9a8af3637","snapshot_id":"snap-002b7855-a1b8-4f33-af43-2fc0f8eaa9b3","version":1,"plan_type":"IMPROVED","status":"NO_FEAS
+{"ts": "2026-12-24T06:27:01+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "71a2f9e783fd", "method": "POST", "path": "/api/v1/plans/generate", "status": 422, "duration_ms": 2.7}
+PASS: t04-invalid-window-rejected -> {"error":{"code":"invalid_input","message":"task F1 eligible_slots slot index 5 outside the horizon (0..1)","correlation_id":"71a2f9e783fd","details":{"field":"
+
+===== T05/T06 — engine-level checks (real modules): overruns, corruption, timeout, determinism, randomized =====
+PASS: T05 storage-capped feasible plan (50 ac of 80 capacity)
+PASS: T05 storage-capped plan independently verified
+PASS: T05 constructed storage overrun rejected by verifier
+PASS: T05 travel/setup reduces per-slot capacity (80 ac at 20 ac/slot)
+PASS: T06 duplicate machine booking rejected
+PASS: T06 negative area rejected
+PASS: T06 slot outside horizon rejected
+PASS: T06 double machine per field-slot rejected
+PASS: T06 valid schedule accepted by verifier
+PASS: T06 honest solver status with tiny budget
+PASS: T06 no optimality claim ever made
+PASS: T06 deterministic on repeated identical input
+PASS: T06 25 randomized small instances hold all hard constraints
+PASS: T05/T06 engine-level checks completed (see lines above)
+
+===== T07 — record work, disruption replan: snapshot immutable, performed work excluded =====
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "3d494e49a8db", "method": "POST", "path": "/api/v1/signals/public/ingest", "status": 200, "duration_ms": 12.3}
+PASS: t07-public-ingest -> {"source":"ECCC manual download (Open Government Licence – Canada)","inserted":1,"invalidated_windows":0,"items":[{"id":"d70f7d32-8587-435d-aab4-e7273d79bf7c","
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "b80ca1befc87", "method": "POST", "path": "/api/v1/signals/readiness", "status": 200, "duration_ms": 10.0}
+PASS: t07-readiness-F1 -> {"field_ref":"F1","status":"READY","observed_at":"2026-12-24T06:27:02.596543+00:00","moisture_pct":null,"windows_marked_stale":0,"confirmed_by":"U_FARM_A_OWNER"
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "9affd88e3dfc", "method": "POST", "path": "/api/v1/signals/windows/evaluate", "status": 200, "duration_ms": 14.6}
+PASS: t07-evaluate-F1 -> {"field_ref":"F1","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "334f3cc5c7b8", "method": "POST", "path": "/api/v1/signals/readiness", "status": 200, "duration_ms": 5.0}
+PASS: t07-readiness-F2 -> {"field_ref":"F2","status":"READY","observed_at":"2026-12-24T06:27:02.635836+00:00","moisture_pct":null,"windows_marked_stale":0,"confirmed_by":"U_FARM_A_OWNER"
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "ab08661f6c46", "method": "POST", "path": "/api/v1/signals/windows/evaluate", "status": 200, "duration_ms": 6.6}
+PASS: t07-evaluate-F2 -> {"field_ref":"F2","rule":{"rule_id":"DEMO_R1","version":1,"operation":"HARVEST","crop_codes":["*"],"requires_confirmed_readiness":true,"conditions":{"max_precip
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4b93ba0d22b9", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 7.5}
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "1496afd4f355", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 12.5}
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "3046ac0170d5", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.6}
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "3d2ddbc11a7c", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.2}
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "a3f8b96a2723", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.9}
+PASS: t07-confirm-windows-F1 -> 4
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "6297f30aed6d", "method": "GET", "path": "/api/v1/signals/windows", "status": 200, "duration_ms": 4.1}
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "7db88c9b7dbe", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.1}
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "d637947227fe", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.5}
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "a09de1df3b00", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.4}
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "f5e18992e24a", "method": "POST", "path": "/api/v1/signals/windows/confirm", "status": 200, "duration_ms": 6.2}
+PASS: t07-confirm-windows-F2 -> 4
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "04ba876fcea9", "method": "POST", "path": "/api/v1/plans/generate", "status": 200, "duration_ms": 17.3}
+PASS: t07-farm-plan-160 -> {"id":"plan-90d9a1b0-3fd8-4483-994d-b8b27a71873d","snapshot_id":"snap-c9aee86b-a65c-4a77-b823-3fd0247de17f","version":1,"plan_type":"IMPROVED","status":"OK","cr
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "5170cac3dbb7", "method": "GET", "path": "/api/v1/plans/snapshots/snap-c9aee86b-a65c-4a77-b823-3fd0247de17f", "status": 200, "duration_ms": 4.2}
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "fb1bf2bd0d55", "method": "GET", "path": "/api/v1/farm/tasks", "status": 200, "duration_ms": 4.9}
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "4a1a5e2da15d", "method": "PATCH", "path": "/api/v1/farm/tasks/F1", "status": 200, "duration_ms": 9.3}
+PASS: t07-progress-recorded -> {"id":"905aa60f-c1df-5bf2-9faa-06ba19596f9b","ref":"F1","field_ref":"F1","operation":"HARVEST","required_area_ac":80.0,"remaining_area_ac":40.0,"area_unit":"ac"
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "318db4506c9c", "method": "GET", "path": "/api/v1/plans/plan-90d9a1b0-3fd8-4483-994d-b8b27a71873d", "status": 200, "duration_ms": 11.5}
+PASS: t07-plan-marked-outdated -> {"id":"plan-90d9a1b0-3fd8-4483-994d-b8b27a71873d","snapshot_id":"snap-c9aee86b-a65c-4a77-b823-3fd0247de17f","version":1,"plan_type":"IMPROVED","status":"OK","cr
+{"ts": "2026-12-24T06:27:02+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "2a002805ab28", "method": "POST", "path": "/api/v1/plans/plan-90d9a1b0-3fd8-4483-994d-b8b27a71873d/replan", "status": 200, "duration_ms": 9.1}
+PASS: t07-replan-generated -> {"id":"plan-d55f54c1-6bf4-43ee-97d7-83639cb552df","snapshot_id":"snap-9eab746b-1f61-496e-8fe8-92439f527c63","version":1,"plan_type":"REPLAN","status":"PARTIAL",
+PASS: t07-replan-diff-present -> {"id":"plan-d55f54c1-6bf4-43ee-97d7-83639cb552df","snapshot_id":"snap-9eab746b-1f61-496e-8fe8-92439f527c63","version":1,"plan_type":"REPLAN","status":"PARTIAL",
+PASS: t07-performed-not-rescheduled -> {"id":"plan-d55f54c1-6bf4-43ee-97d7-83639cb552df","snapshot_id":"snap-9eab746b-1f61-496e-8fe8-92439f527c63","version":1,"plan_type":"REPLAN","status":"PARTIAL",
+{"ts": "2026-12-24T06:27:03+0000", "level": "INFO", "logger": "prairieops", "message": "request", "correlation_id": "d6d39e9594ec", "method": "GET", "path": "/api/v1/plans/snapshots/snap-c9aee86b-a65c-4a77-b823-3fd0247de17f", "status": 200, "duration_ms": 3.4}
+PASS: t07-original-snapshot-unchanged
+
+===== ===== Result ===== =====
+P04 ACCEPTANCE: ALL CHECKS PASSED
+=== verify_phase P04: 10 steps ===
+
+--- backend-lint: ruff check api tests scripts migrations (cwd=.)
+--- backend-lint: PASS in 0.0s
+
+--- backend-format: ruff format --check api tests scripts migrations (cwd=.)
+--- backend-format: PASS in 0.0s
+
+--- web-typecheck: npm --silent run typecheck (cwd=web)
+--- web-typecheck: PASS in 3.1s
+
+--- web-lint: npm --silent run lint (cwd=web)
+--- web-lint: PASS in 4.4s
+
+--- web-build: npm --silent run build (cwd=web)
+--- web-build: PASS in 0.5s
+
+--- tests: /home/z/.venv/bin/python -m pytest tests -v --tb=short (cwd=.)
+--- tests: PASS in 318.3s
+
+--- acceptance-p01: bash scripts/acceptance_p01.sh (cwd=.)
+--- acceptance-p01: PASS in 5.9s
+
+--- acceptance-p02: bash scripts/acceptance_p02.sh (cwd=.)
+--- acceptance-p02: PASS in 6.2s
+
+--- acceptance-p03: bash scripts/acceptance_p03.sh (cwd=.)
+--- acceptance-p03: PASS in 6.8s
+
+--- acceptance-p04: bash scripts/acceptance_p04.sh (cwd=.)
+--- acceptance-p04: PASS in 5.6s
+
+=== P04 summary: 10/10 steps passed ===
+P04: ALL CHECKS PASSED
+VERIFY_EXIT=0
