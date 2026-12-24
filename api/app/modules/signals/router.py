@@ -18,7 +18,7 @@ import uuid
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from pydantic import Field as PydField
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from ...auth_deps import AuthContext, check_permission, get_auth_context, verify_csrf
 from ...clock import as_utc, utcnow
@@ -32,9 +32,11 @@ from . import evaluation
 from .adapters import (
     PUBLIC,
     SYNTHETIC,
+    UNAVAILABLE,
     adapter_for,
     load_baseline_fixture,
 )
+from .eligibility import effective_window_eligibility
 from .engine import (
     DEFAULT_SLOT_MINUTES,
     ELIGIBLE,
@@ -72,6 +74,11 @@ PROVENANCES = (FORECAST_CANDIDATE, USER_CONFIRMED, HYPOTHETICAL)
 # decisions (Task 4: signals used for decisions carry appropriate quality).
 QUALITY_VALUES = ("OK", "GOOD", "CORRECTED", "SUSPECT", "BAD")
 DECISION_QUALITIES = ("OK", "GOOD", "CORRECTED")
+# Deterministic per-slot selector preference (review-02 Task 3): better
+# quality first, then the newest issuance, then a stable id tie-break.
+QUALITY_RANK = {"GOOD": 3, "OK": 2, "CORRECTED": 1}
+# Practical ceiling of decision candidates inspected per evaluation.
+MAX_DECISION_SIGNALS = 50
 
 
 # ---------------------------------------------------------------- helpers
@@ -144,18 +151,79 @@ def _latest_signal(
     return session.scalar(query)
 
 
+def _decision_signals(session, org_id: str, variable: str, mode: str) -> list[WeatherSignal]:
+    """Deterministic decision candidates for the CONFIGURED mode (review-02
+    Task 3): decision quality, the mode's own origin, newest first. The
+    UNAVAILABLE mode serves NO operational evidence — its cached rows stay
+    visible for honest reporting (see /current) but never feed
+    eligibility."""
+    if mode == UNAVAILABLE:
+        return []
+    query = (
+        select(WeatherSignal)
+        .where(
+            WeatherSignal.org_id == org_id,
+            WeatherSignal.variable == variable,
+            WeatherSignal.quality.in_(DECISION_QUALITIES),
+        )
+        .order_by(WeatherSignal.issued_at.desc())
+        .limit(MAX_DECISION_SIGNALS)
+    )
+    origin_filter = _mode_origin_filter(mode)
+    if origin_filter is not None:
+        query = query.where(origin_filter)
+    return list(session.scalars(query))
+
+
+def _select_covering_signal(
+    candidates: list[WeatherSignal],
+    slot_start: dt.datetime,
+    slot_end: dt.datetime,
+    now: dt.datetime,
+) -> WeatherSignal | None:
+    """Small deterministic per-slot selector (review-02 Task 3): the
+    candidate that FULLY covers the slot, was issued at or before the
+    evaluation time and has not expired (boundary ``now >= expires_at`` is
+    stale, matching the engine). Preference: better quality first, then
+    the newest issuance, then a stable id tie-break. None when no
+    candidate covers the slot — the engine then reports SIGNAL_MISSING."""
+    covering = [
+        sig
+        for sig in candidates
+        if as_utc(sig.issued_at) <= now
+        and now < as_utc(sig.expires_at)
+        and as_utc(sig.valid_from) <= slot_start
+        and slot_end <= as_utc(sig.valid_to)
+    ]
+    if not covering:
+        return None
+    return max(
+        covering,
+        key=lambda sig: (QUALITY_RANK.get(sig.quality, 0), as_utc(sig.issued_at), sig.id),
+    )
+
+
 def _state_row(session, org_id: str) -> SignalSourceState | None:
     return session.scalar(select(SignalSourceState).where(SignalSourceState.org_id == org_id))
 
 
-def _window_row(row: WorkWindowAssessment, field_ref: str, now: dt.datetime | None = None) -> dict:
+def _window_row(
+    row: WorkWindowAssessment,
+    field_ref: str,
+    now: dt.datetime | None = None,
+    *,
+    mode: str = UNAVAILABLE,
+    signal_origin: str | None = None,
+) -> dict:
     """API shape of one assessment. ``execution_ready`` is the EFFECTIVE
-    value (review-01 Tasks 2/3): the stored flag can only surface as
-    execution-ready while the row is neither stale nor time-expired, so a
-    stale or past window never appears execution-ready even though its
-    history is preserved."""
+    value from the shared eligibility check (review-02 Tasks 2/3): the
+    stored flag can only surface as execution-ready while the row is
+    neither stale nor time-expired, carries complete confirmation
+    provenance (legacy pre-p03_0007 rows never do), and its signal basis
+    is compatible with the configured source mode. History stays readable;
+    the reasons field explains every gate that blocks readiness."""
     now = as_utc(now) if now is not None else utcnow()
-    expired = as_utc(row.slot_end_at) <= now
+    effective = effective_window_eligibility(row, now=now, mode=mode, signal_origin=signal_origin)
     return {
         "id": row.id,
         "field_ref": field_ref,
@@ -168,8 +236,9 @@ def _window_row(row: WorkWindowAssessment, field_ref: str, now: dt.datetime | No
         "provenance": row.provenance,
         "signal_state": row.signal_state,
         "readiness_status": row.readiness_status,
-        "execution_ready": bool(row.execution_ready and not row.stale and not expired),
-        "expired": expired,
+        "execution_ready": effective["execution_ready"],
+        "eligibility_reasons": effective["reasons"],
+        "expired": effective["expired"],
         "state_version": row.state_version,
         "stale": bool(row.stale),
         "stale_reason": row.stale_reason,
@@ -251,6 +320,11 @@ def _field(session, ctx: AuthContext, field_ref: str) -> Field:
 
 
 def _rule(session, ctx: AuthContext, rule_id: str | None, version: int | None) -> OperationRule:
+    """Select the rule for evaluation. With no explicit version this is the
+    latest ACTIVE version. With an explicit version the exact row is
+    loaded and must still be active: a superseded version (review-02 Task
+    1) can never produce a new operational window — the caller is told
+    which version superseded it. Everything is org-scoped."""
     query = select(OperationRule).where(
         OperationRule.org_id == ctx.org.id, OperationRule.active.is_(True)
     )
@@ -260,6 +334,37 @@ def _rule(session, ctx: AuthContext, rule_id: str | None, version: int | None) -
         query = query.where(OperationRule.version == version)
     rule = session.scalar(query.order_by(OperationRule.version.desc()).limit(1))
     if rule is None:
+        if version is not None:
+            exact = session.scalar(
+                select(OperationRule).where(
+                    OperationRule.org_id == ctx.org.id,
+                    OperationRule.rule_id == rule_id,
+                    OperationRule.version == version,
+                )
+            )
+            if exact is not None and not exact.active:
+                current = session.scalar(
+                    select(OperationRule.version)
+                    .where(
+                        OperationRule.org_id == ctx.org.id,
+                        OperationRule.rule_id == rule_id,
+                        OperationRule.active.is_(True),
+                    )
+                    .order_by(OperationRule.version.desc())
+                )
+                raise ApiError(
+                    422,
+                    "rule_not_active",
+                    f"Rule {rule_id} v{version} was superseded"
+                    + (f" by active version {current}" if current else "")
+                    + "; evaluate under the current version (omit rule_version) or a "
+                    "newer authorized version.",
+                    details={
+                        "rule_id": rule_id,
+                        "requested_version": version,
+                        "active_version": current,
+                    },
+                )
         raise ApiError(
             404,
             "not_found",
@@ -636,6 +741,49 @@ def create_rule(
                 f"Rule {body.rule_id} version {body.version} already exists; "
                 "increment the version to change it.",
             )
+        # Review-02 Task 1 — documented version policy: versions of one
+        # rule id are created SEQUENTIALLY (each new version is exactly
+        # latest+1). Skipping versions or re-creating an older slot is
+        # refused so the "current version" is always unambiguous.
+        latest_version = session.scalar(
+            select(OperationRule.version)
+            .where(
+                OperationRule.org_id == ctx.org.id,
+                OperationRule.rule_id == body.rule_id,
+            )
+            .order_by(OperationRule.version.desc())
+        )
+        expected_next = (latest_version or 0) + 1
+        if body.version != expected_next:
+            raise ApiError(
+                409,
+                "rule_version_out_of_order",
+                f"Rule {body.rule_id} versions are created sequentially; the next "
+                f"version is {expected_next}, not {body.version}.",
+                details={
+                    "rule_id": body.rule_id,
+                    "requested_version": body.version,
+                    "expected_next_version": expected_next,
+                },
+            )
+        # Review-02 Task 1 — the new version SUPERSEDES every earlier one:
+        # previous rows stay for traceability but become inactive, so a
+        # superseded rule version can never grant new operational
+        # eligibility or confirmation (evaluation rejects it explicitly,
+        # confirmation revalidation requires the original rule active).
+        superseded = 0
+        if latest_version is not None:
+            result = session.execute(
+                update(OperationRule)
+                .where(
+                    OperationRule.org_id == ctx.org.id,
+                    OperationRule.rule_id == body.rule_id,
+                    OperationRule.version < body.version,
+                    OperationRule.active.is_(True),
+                )
+                .values(active=False)
+            )
+            superseded = result.rowcount or 0
         # Review-01 Task 3: a new version of an existing rule supersedes
         # the assessments produced under earlier versions — they are marked
         # stale (reason rule_updated) and stay traceable with their rule
@@ -666,6 +814,7 @@ def create_rule(
         session.commit()
         out = _rule_row(rule)
         out["invalidated_windows"] = invalidated
+        out["superseded_versions"] = superseded
         return out
 
 
@@ -715,8 +864,13 @@ def evaluate_windows(
         _require_rule_scope(rule, field, operation=body.operation)
         readiness = _latest_readiness(session, field.id)
         readiness_status = (readiness or {}).get("status", "UNKNOWN")
-        signal = _latest_signal(session, ctx.org.id, "precip_probability", mode, for_decisions=True)
-        sample = _sample_from_signal(signal)
+        # Review-02 Task 3: decision candidates are mode-scoped (the
+        # UNAVAILABLE mode contributes none) and each slot picks its own
+        # fully-covering sample below, instead of forcing one latest
+        # signal onto the whole window.
+        candidates = _decision_signals(session, ctx.org.id, "precip_probability", mode)
+        latest = candidates[0] if candidates else None
+        sample = _sample_from_signal(latest)
 
         if body.window_start and body.window_end:
             window_start = _parse_utc(body.window_start, "window_start")
@@ -725,8 +879,8 @@ def evaluate_windows(
             window_start = sample.valid_from
             window_end = sample.valid_to
         else:
-            # No signal at all: still evaluate one honest UNKNOWN slot
-            # rather than refusing (the reason says SIGNAL_MISSING).
+            # No decision signal at all: still evaluate one honest UNKNOWN
+            # slot rather than refusing (the reason says SIGNAL_MISSING).
             window_start = now.replace(minute=0, second=0, microsecond=0)
             window_end = window_start + dt.timedelta(minutes=body.slot_minutes)
         if window_start >= window_end:
@@ -740,6 +894,21 @@ def evaluate_windows(
                 raise ApiError(422, "validation", "each hard closure needs start before end.")
             closures.append(HardClosure(start=c_start, end=c_end, cause=c.cause))
 
+        # Per-slot covering selection, captured so each stored row cites
+        # the signal that actually covers its own slot. When no candidate
+        # covers a slot the ambient LATEST cached sample is used instead —
+        # the engine then classifies the slot honestly as SIGNAL_STALE
+        # (data exists but does not cover/has expired), never ELIGIBLE;
+        # with no candidates at all (e.g. UNAVAILABLE mode) the slot is
+        # SIGNAL_MISSING.
+        selected_per_slot: list[WeatherSignal | None] = []
+
+        def _signal_for_slot(slot_start: dt.datetime, slot_end: dt.datetime):
+            chosen = _select_covering_signal(candidates, slot_start, slot_end, now)
+            resolved = chosen if chosen is not None else latest
+            selected_per_slot.append(resolved)
+            return _sample_from_signal(resolved)
+
         try:
             results = evaluate_window(
                 window_start=window_start,
@@ -747,7 +916,7 @@ def evaluate_windows(
                 slot_minutes=body.slot_minutes,
                 now=now,
                 readiness_status=readiness_status,
-                signal=sample,
+                signal_for_slot=_signal_for_slot,
                 rule=_rule_config(rule),
                 hard_closures=closures,
             )
@@ -769,7 +938,7 @@ def evaluate_windows(
             ]
         )
         stored = []
-        for r in results:
+        for r, chosen in zip(results, selected_per_slot, strict=True):
             row = WorkWindowAssessment(
                 id=str(uuid.uuid4()),
                 org_id=ctx.org.id,
@@ -781,7 +950,7 @@ def evaluate_windows(
                 result=r.result,
                 reasons_json=json.dumps(r.reasons),
                 provenance=FORECAST_CANDIDATE,
-                signal_id=signal.id if signal is not None else None,
+                signal_id=chosen.id if chosen is not None else None,
                 signal_state=r.signal_state,
                 readiness_status=r.readiness_status,
                 hard_closures_json=closures_json,
@@ -812,7 +981,7 @@ def evaluate_windows(
             "field_ref": body.field_ref,
             "rule": _rule_row(rule),
             "readiness_status": readiness_status,
-            "signal": _signal_row(signal, now) if signal is not None else None,
+            "signal": _signal_row(latest, now) if latest is not None else None,
             "mode": mode,
             "now": now.isoformat(),
             "provenance": FORECAST_CANDIDATE,
@@ -858,6 +1027,14 @@ def confirm_window(
       (``window_confirmed``) so it cannot be confirmed twice;
     - execution-ready means the user-confirmed boundary still validates
       now — final plan approval stays with the P04 planning workflow.
+
+    Review-02 Task 2 — the supersession of the source assessment is an
+    ATOMIC compare-and-set (matched on id, org, expected state version and
+    not-stale): exactly one concurrent confirmation wins; the claim, the
+    confirmed row and the domain event commit in one transaction, and the
+    loser receives an explicit conflict. Review-02 Task 3 — revalidation
+    consumes only the mode's own decision evidence (covering signal), so
+    nothing is confirmed while the source is UNAVAILABLE.
     """
     check_permission(ctx, "signals.manage")
     _require_farm_org(ctx)
@@ -944,12 +1121,18 @@ def confirm_window(
         _require_rule_scope(rule, field)
 
         # Revalidate CURRENT inputs on the original time bounds: readiness,
-        # decision-usable signal and the original hard closures. If anything
-        # no longer supports eligibility, the confirmation is refused with
-        # the revalidation evidence.
+        # the decision signal that fully COVERS those bounds (review-02
+        # Task 3 — not merely the latest row), and the original hard
+        # closures. If anything no longer supports eligibility, the
+        # confirmation is refused with the revalidation evidence. The
+        # UNAVAILABLE mode contributes no decision signal, so nothing is
+        # confirmed while the source is down.
         readiness = _latest_readiness(session, field.id)
         readiness_status = (readiness or {}).get("status", "UNKNOWN")
-        signal = _latest_signal(session, ctx.org.id, "precip_probability", mode, for_decisions=True)
+        candidates = _decision_signals(session, ctx.org.id, "precip_probability", mode)
+        signal = _select_covering_signal(
+            candidates, as_utc(row.slot_start_at), as_utc(row.slot_end_at), now
+        )
         closures = [
             HardClosure(
                 start=dt.datetime.fromisoformat(c["start"]),
@@ -984,6 +1167,36 @@ def confirm_window(
                 },
             )
 
+        # Review-02 Task 2 — atomic compare-and-set: exactly ONE concurrent
+        # confirmation of this assessment can flip the source row; the
+        # claim, the confirmed row and the domain event commit together in
+        # this transaction (the database boundary decides the race, the
+        # same principle as the P02 version guards). The loser sees zero
+        # matched rows and gets an explicit conflict.
+        claim = session.execute(
+            update(WorkWindowAssessment)
+            .where(
+                WorkWindowAssessment.id == row.id,
+                WorkWindowAssessment.org_id == ctx.org.id,
+                WorkWindowAssessment.state_version == body.expected_state_version,
+                WorkWindowAssessment.stale.is_(False),
+            )
+            .values(
+                stale=True,
+                stale_reason="window_confirmed",
+                state_version=WorkWindowAssessment.state_version + 1,
+            )
+        )
+        if (claim.rowcount or 0) != 1:
+            raise ApiError(
+                409,
+                "window_version_conflict",
+                "This assessment changed while you were confirming it (a "
+                "concurrent confirmation won or the row was invalidated); "
+                "reload and re-evaluate.",
+                details={"assessment_id": row.id},
+            )
+
         confirmed = WorkWindowAssessment(
             id=str(uuid.uuid4()),
             org_id=ctx.org.id,
@@ -1010,12 +1223,9 @@ def confirm_window(
             demo=_is_demo(request),
         )
         session.add(confirmed)
-        # The source candidate is superseded — preserved, versioned, and no
-        # longer confirmable (a second confirmation attempt hits the stale
-        # rejection above).
-        row.stale = True
-        row.stale_reason = "window_confirmed"
-        row.state_version += 1
+        # The source candidate was superseded by the atomic claim above —
+        # preserved, versioned, and no longer confirmable (a second
+        # confirmation attempt hits the stale rejection).
         emit_domain_event(
             session,
             org_id=ctx.org.id,
@@ -1038,7 +1248,13 @@ def confirm_window(
             demo=_is_demo(request),
         )
         session.commit()
-        out = _window_row(confirmed, field.ref, now)
+        out = _window_row(
+            confirmed,
+            field.ref,
+            now,
+            mode=mode,
+            signal_origin=signal.origin if signal is not None else None,
+        )
         out["confirmed_by"] = ctx.user.ref  # readable ref, not the raw id
         out["note"] = (
             "User-confirmed window: the boundary is confirmed and the current "
@@ -1077,6 +1293,7 @@ def hypothetical_window(
             details={"assumed_readiness": body.assumed_readiness},
         )
     factory = request.app.state.session_factory
+    settings = request.app.state.settings
     now = utcnow()
     with factory() as session:
         field = _field(session, ctx, body.field_ref)
@@ -1127,7 +1344,7 @@ def hypothetical_window(
         )
         session.add(row)
         session.commit()
-        out = _window_row(row, body.field_ref)
+        out = _window_row(row, body.field_ref, mode=settings.signals_mode)
         out["execution_ready"] = False
         out["note"] = (
             "Hypothetical scenario with manual assumptions: decision support only, "
@@ -1147,12 +1364,15 @@ def list_windows(
     """All assessments for the org (optionally one field), with stale
     markers, expiry, confirmation traceability, versions and provenance —
     prior results stay traceable (P03-T05). Execution readiness is the
-    effective value: stale or time-expired rows never appear
-    execution-ready (review-01 Tasks 2/3)."""
+    EFFECTIVE value from the shared eligibility check (review-02 Tasks
+    2/3): stale, time-expired, legacy-incomplete or mode-incompatible rows
+    never appear execution-ready while their history stays readable."""
     check_permission(ctx, "signals.read")
     _require_farm_org(ctx)
     limit = max(1, min(limit, 200))
     factory = request.app.state.session_factory
+    settings = request.app.state.settings
+    mode = settings.signals_mode
     now = utcnow()
     with factory() as session:
         query = select(WorkWindowAssessment).where(WorkWindowAssessment.org_id == ctx.org.id)
@@ -1168,6 +1388,19 @@ def list_windows(
             f.id: f.ref
             for f in session.scalars(select(Field).where(Field.owner_org_id == ctx.org.id))
         }
+        # Resolve the rows' signal origins once — the effective check needs
+        # each window's signal basis to judge mode compatibility.
+        signal_ids = {r.signal_id for r in rows if r.signal_id}
+        signal_origins = (
+            {
+                sig.id: sig.origin
+                for sig in session.scalars(
+                    select(WeatherSignal).where(WeatherSignal.id.in_(signal_ids))
+                )
+            }
+            if signal_ids
+            else {}
+        )
         # Resolve confirming users once for readable traceability.
         confirmer_ids = {r.confirmed_by_user_id for r in rows if r.confirmed_by_user_id}
         confirmers = (
@@ -1180,11 +1413,17 @@ def list_windows(
         )
         items = []
         for r in rows:
-            item = _window_row(r, field_refs.get(r.field_id, "?"), now)
+            item = _window_row(
+                r,
+                field_refs.get(r.field_id, "?"),
+                now,
+                mode=mode,
+                signal_origin=signal_origins.get(r.signal_id),
+            )
             if item.get("confirmed_by") in confirmers:
                 item["confirmed_by"] = confirmers[item["confirmed_by"]]
             items.append(item)
-        return {"items": items, "now": now.isoformat()}
+        return {"items": items, "now": now.isoformat(), "mode": mode}
 
 
 # ---------------------------------------------------------- public ingest

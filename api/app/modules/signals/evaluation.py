@@ -3,8 +3,10 @@
 Pure functions: validate records, split chronologically, fit the constant
 empirical-rate baseline and score the holdout with the Brier score. No
 future information can leak (every issued_at must precede its event_time,
-and the holdout is strictly after the training window); too few samples
-yield INSUFFICIENT_DATA, never a fake accuracy.
+the holdout is strictly after the training window, and — review-02 Task 4 —
+every training label must be observable before the earliest holdout
+forecast issuance); too few samples yield INSUFFICIENT_DATA, never a fake
+accuracy.
 
 Review-01 Task 5 hard rules:
 - Training and holdout records are DISJOINT and strictly chronological:
@@ -108,13 +110,19 @@ def chronological_split(
     as holdout. The two sets are disjoint and strictly chronological:
 
     - explicit counts are validated: non-negative, summing to at most the
-      dataset, and never leaving an equal-time record on both sides of the
-      boundary (``max(train event_time) < min(test event_time)`` — the
-      training labels must exist before the holdout prediction cutoff);
-      violations raise :class:`InvalidSplit`;
-    - default counts (None) absorb boundary-equal holdout records into the
-      training set until the split is strictly chronological, so a default
-      run never straddles equal times either.
+      dataset, never leaving an equal-time record on both sides of the
+      boundary (``max(train event_time) < min(test event_time)``), AND
+      never violating the forecast cutoff (review-02 Task 4):
+      ``max(train event_time) < min(test issued_at)`` — every training
+      label must have been observable before the earliest holdout forecast
+      was issued, otherwise the backtest silently uses labels the forecast
+      could not have had. Violations raise :class:`InvalidSplit`;
+    - default counts (None) absorb boundary holdout records into the
+      training set until the split is strictly chronological and
+      leakage-free, so a default run never permits either failure mode
+      silently; if the data cannot support a leakage-free default split,
+      that is reported as an InvalidSplit too (surfaced as a structured
+      INSUFFICIENT_DATA result by run_baseline).
     """
     ordered = sorted(records, key=lambda r: (r["event_time"], r["issued_at"]))
     total = len(ordered)
@@ -137,18 +145,61 @@ def chronological_split(
     train = ordered[:train_count]
     test = ordered[total - test_count :] if test_count > 0 else []
 
-    # Strict chronology: no equal-time record may straddle the boundary.
-    while train and test and test[0]["event_time"] <= max(r["event_time"] for r in train):
+    # Strict chronology AND label availability: no equal-time record may
+    # straddle the boundary, and training labels must exist before the
+    # earliest holdout forecast issuance (conservative cutoff: strictly
+    # before, equality included in the violation).
+    absorbed_leakage = False
+    while train and test:
+        violation = _boundary_violation(train, test)
+        if violation is None:
+            break
         if default_mode:
-            # default mode: absorb the boundary-equal record into training
+            # default mode: absorb the boundary record into training
             train.append(test.pop(0))
+            absorbed_leakage = True
             continue
+        raise InvalidSplit(violation)
+    if absorbed_leakage and not test:
         raise InvalidSplit(
+            "the default partition cannot avoid training-label/holdout-issuance "
+            "leakage with this data; pass explicit counts that split before the "
+            "earliest holdout issuance or add earlier records"
+        )
+    return train, test
+
+
+def _ts(value) -> dt.datetime:
+    """Coerce a stored or raw record timestamp (validated records carry
+    datetimes; direct chronological_split callers may pass ISO strings)."""
+    if isinstance(value, dt.datetime):
+        return as_utc(value)
+    parsed = _parse_ts(value)
+    if parsed is None:
+        raise InvalidSplit(f"unparseable timestamp: {value!r}")
+    return parsed
+
+
+def _boundary_violation(train: list[dict], test: list[dict]) -> str | None:
+    """Why this train/holdout boundary is not a valid forecast backtest:
+    equal event times straddling it, or training labels that only became
+    observable at or after the earliest holdout forecast issuance."""
+    train_max = max(_ts(r["event_time"]) for r in train)
+    if _ts(test[0]["event_time"]) <= train_max:
+        return (
             "equal-time records would straddle the train/holdout boundary "
             "(training labels must exist before the holdout starts); choose counts "
             "that split on distinct event times"
         )
-    return train, test
+    earliest_holdout_issued = min(_ts(r["issued_at"]) for r in test)
+    if earliest_holdout_issued <= train_max:
+        return (
+            "training labels would not have been available before the earliest "
+            f"holdout forecast was issued (latest training event {train_max.isoformat()} "
+            f"is not before earliest holdout issuance {earliest_holdout_issued.isoformat()}); "
+            "a leakage-free forecast backtest needs an earlier split point"
+        )
+    return None
 
 
 def brier_score(probabilities: list[float], labels: list[int]) -> float:
@@ -164,9 +215,15 @@ def _split_bounds(train: list[dict], test: list[dict]) -> dict:
         "train_until": train[-1]["event_time"].isoformat() if train else None,
         "holdout_from": test[0]["event_time"].isoformat() if test else None,
         "holdout_until": test[-1]["event_time"].isoformat() if test else None,
+        # Review-02 Task 4: the enforced forecast cutoff, for the record.
+        "label_cutoff": train[-1]["event_time"].isoformat() if train else None,
+        "earliest_holdout_issued_at": min(r["issued_at"] for r in test).isoformat()
+        if test
+        else None,
         "train_event_times": [r["event_time"].isoformat() for r in train],
         "test_event_times": [r["event_time"].isoformat() for r in test],
         "disjoint": True,
+        "leakage_free": True,
     }
 
 

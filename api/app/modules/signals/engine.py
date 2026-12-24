@@ -20,6 +20,7 @@ Review-01 hard rules (Task 1):
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ...clock import as_utc
@@ -245,6 +246,8 @@ def evaluate_window(
     window_start: dt.datetime,
     window_end: dt.datetime,
     slot_minutes: int = DEFAULT_SLOT_MINUTES,
+    signal: SignalSample | None = None,
+    signal_for_slot: Callable[[dt.datetime, dt.datetime], SignalSample | None] | None = None,
     **kwargs,
 ) -> list[SlotResult]:
     """Evaluate consecutive slots covering [window_start, window_end).
@@ -254,6 +257,12 @@ def evaluate_window(
     (start not before end, non-positive slot size) and unreasonably large
     windows (more than MAX_SLOTS slots) raise :class:`WindowError`, which
     the API translates into a structured validation error.
+
+    ``signal_for_slot`` (review-02 Task 3) lets the caller resolve a
+    covering sample PER SLOT — the API passes a deterministic selector over
+    stored candidates, so each slot is judged on the evidence that
+    actually covers it. Without the callable, the single ``signal`` sample
+    applies to every slot. The engine stays pure: the callable is injected.
     """
     window_start = as_utc(window_start)
     window_end = as_utc(window_end)
@@ -273,7 +282,18 @@ def evaluate_window(
     slot = window_start
     while slot < window_end:
         slot_end = min(slot + step, window_end)  # clip the final slot
-        results.append(evaluate_slot(slot_start=slot, slot_end=slot_end, **kwargs))
+        slot_signal = signal
+        if signal_for_slot is not None:
+            chosen = signal_for_slot(slot, slot_end)
+            # A None from the selector means "no covering sample for this
+            # slot" — fall back to the ambient signal so the slot is
+            # honestly classified STALE (cached data that does not cover
+            # it) rather than MISSING.
+            if chosen is not None:
+                slot_signal = chosen
+        results.append(
+            evaluate_slot(slot_start=slot, slot_end=slot_end, signal=slot_signal, **kwargs)
+        )
         slot = slot_end
     return results
 

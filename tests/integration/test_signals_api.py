@@ -1022,3 +1022,497 @@ class TestReview01Task5EvaluationPartitions:
         assert len(body["lineage"]["records_sha256"]) == 64
         assert body["model"] == {"kind": "constant_empirical_rate", "version": 1}
         assert body["split"]["train_until"] < body["split"]["holdout_from"]
+
+
+# ----------------------------------------------------------- review-02 ----
+# Regression tests for the P03 review-02 corrective tasks: rule version
+# lifecycle, atomic confirmation + legacy safety, mode-aware operational
+# evidence, and the issued-at training cutoff.
+
+
+class TestReview02Task1RuleLifecycle:
+    """Superseded rule versions never grant new operational eligibility;
+    versions are created sequentially; history stays readable."""
+
+    def test_superseded_version_cannot_evaluate_or_confirm(self, seeded_db, owner):
+        _refresh(owner)
+        owner.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        # v1 with limit 0.30: precip 0.20 evaluates ELIGIBLE.
+        v1 = owner.post(
+            "/api/v1/signals/rules",
+            json={
+                "rule_id": "R_LIMIT",
+                "version": 1,
+                "conditions": {"max_precip_probability": 0.30},
+            },
+        )
+        assert v1.status_code == 200, v1.text[:300]
+        first = _evaluate(owner, field_ref="F1", rule_id="R_LIMIT", slot_minutes=30)
+        assert [g for g in first["slots"] if g["result"] == "ELIGIBLE"]
+
+        # v2 with limit 0.10: same signal (0.20) is now above the limit.
+        v2 = owner.post(
+            "/api/v1/signals/rules",
+            json={
+                "rule_id": "R_LIMIT",
+                "version": 2,
+                "conditions": {"max_precip_probability": 0.10},
+            },
+        )
+        assert v2.status_code == 200, v2.text[:300]
+        assert v2.json()["superseded_versions"] == 1
+
+        # Default evaluation now uses v2 and rejects the conditions.
+        second = _evaluate(owner, field_ref="F1", rule_id="R_LIMIT", slot_minutes=30)
+        assert second["rule"]["version"] == 2
+        assert all(g["result"] == "INELIGIBLE" for g in second["slots"])
+        assert any("PRECIP_ABOVE_LIMIT" in g["reasons"] for g in second["slots"])
+
+        # Explicitly requesting superseded v1 → structured rejection.
+        stale_req = owner.post(
+            "/api/v1/signals/windows/evaluate",
+            json={
+                "field_ref": "F1",
+                "rule_id": "R_LIMIT",
+                "rule_version": 1,
+                "slot_minutes": 30,
+            },
+        )
+        assert stale_req.status_code == 422
+        error = stale_req.json()["error"]
+        assert error["code"] == "rule_not_active"
+        assert error["details"]["active_version"] == 2
+
+        # v1 remains in historical records, deactivated; v2 active.
+        rules = owner.get("/api/v1/signals/rules").json()["items"]
+        by_version = {r["version"]: r for r in rules if r["rule_id"] == "R_LIMIT"}
+        assert by_version[1]["active"] is False
+        assert by_version[2]["active"] is True
+
+        # No confirmable operational window exists under v1: the only
+        # ELIGIBLE candidates were invalidated when v2 superseded v1.
+        confirmable = [
+            w
+            for w in _latest_windows(owner, "F1")
+            if w["rule_id"] == "R_LIMIT" and w["result"] == "ELIGIBLE" and not w["stale"]
+        ]
+        assert not confirmable
+
+    def test_out_of_order_version_creation_rejected(self, seeded_db, owner):
+        create_v1 = owner.post(
+            "/api/v1/signals/rules",
+            json={"rule_id": "R_SEQ", "version": 1, "conditions": {"max_precip_probability": 0.3}},
+        )
+        assert create_v1.status_code == 200
+        skip = owner.post(
+            "/api/v1/signals/rules",
+            json={"rule_id": "R_SEQ", "version": 3, "conditions": {"max_precip_probability": 0.3}},
+        )
+        assert skip.status_code == 409
+        assert skip.json()["error"]["code"] == "rule_version_out_of_order"
+        assert skip.json()["error"]["details"]["expected_next_version"] == 2
+
+    def test_organization_isolation_on_rule_selection(self, seeded_db, owner):
+        """Farm B sees neither farm A's custom rules nor its windows; the
+        seeded DEMO_R1 exists once PER organization by design."""
+        created = owner.post(
+            "/api/v1/signals/rules",
+            json={
+                "rule_id": "R_A_ONLY",
+                "version": 1,
+                "conditions": {"max_precip_probability": 0.3},
+            },
+        )
+        assert created.status_code == 200
+        b_client = TestClient(create_app(Settings(database_url=seeded_db)))
+        login(b_client, "U_FARM_B_OWNER")
+        b_client.headers.update({"X-CSRF-Token": b_client.cookies.get("prairieops_csrf")})
+        rules = b_client.get("/api/v1/signals/rules").json()["items"]
+        assert not [r for r in rules if r["rule_id"] == "R_A_ONLY"]
+        res = b_client.post(
+            "/api/v1/signals/windows/evaluate",
+            json={"field_ref": "FB1", "rule_id": "R_A_ONLY", "slot_minutes": 30},
+        )
+        assert res.status_code == 404
+        # And farm B never sees farm A's window assessments.
+        assert not [w for w in _latest_windows(b_client) if w["field_ref"] == "F1"]
+
+
+class TestReview02Task2AtomicAndLegacy:
+    """Atomic compare-and-set confirmation and legacy pre-p03_0007 rows."""
+
+    def _candidate(self, client):
+        _refresh(client)
+        ready = client.post(
+            "/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"}
+        )
+        assert ready.status_code == 200, ready.text[:300]
+        _evaluate(client, field_ref="F1", slot_minutes=30)
+        rows = [
+            w
+            for w in _latest_windows(client, "F1")
+            if w["provenance"] == "FORECAST_CANDIDATE"
+            and w["result"] == "ELIGIBLE"
+            and not w["stale"]
+            and not w["expired"]
+        ]
+        assert rows
+        return rows[0]
+
+    def test_concurrent_confirmation_yields_exactly_one_winner(self, seeded_db):
+        import threading
+
+        app = create_app(Settings(database_url=seeded_db))
+        clients = []
+        for _ in range(2):
+            client = TestClient(app)
+            login(client, "U_FARM_A_OWNER")
+            client.headers.update({"X-CSRF-Token": client.cookies.get("prairieops_csrf")})
+            clients.append(client)
+        candidate = self._candidate(clients[0])
+        payload = {
+            "assessment_id": candidate["id"],
+            "expected_state_version": candidate["state_version"],
+        }
+        outcomes: list[tuple[int, str | None]] = []
+        barrier = threading.Barrier(2)
+
+        def attempt(client):
+            barrier.wait()  # both requests race on the same assessment+version
+            res = client.post("/api/v1/signals/windows/confirm", json=payload)
+            code = res.json().get("error", {}).get("code") if res.status_code != 200 else None
+            outcomes.append((res.status_code, code))
+
+        threads = [threading.Thread(target=attempt, args=(c,)) for c in clients]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        # Exactly one winner; the loser receives an explicit conflict OR a
+        # stale-assessment rejection (which one depends on whether it read
+        # the row before or after the winner committed — both are honest
+        # outcomes; what must NEVER happen is two confirmed windows).
+        winners = [(s, c) for s, c in outcomes if s == 200]
+        losers = [(s, c) for s, c in outcomes if s != 200]
+        assert len(winners) == 1 and len(losers) == 1, outcomes
+        assert losers[0] in (
+            (409, "window_version_conflict"),
+            (422, "confirmation_rejected"),
+        ), outcomes
+
+        # Exactly ONE confirmed window exists for the source assessment,
+        # and the source was superseded exactly once.
+        rows = _latest_windows(clients[0], "F1")
+        confirmed = [
+            w
+            for w in rows
+            if w["provenance"] == "USER_CONFIRMED"
+            and w["confirmed_from_assessment_id"] == candidate["id"]
+        ]
+        assert len(confirmed) == 1
+        assert confirmed[0]["execution_ready"] is True
+        source = [w for w in rows if w["id"] == candidate["id"]]
+        assert source and source[0]["stale"]
+        assert source[0]["stale_reason"] == "window_confirmed"
+
+    def test_legacy_row_without_provenance_never_execution_ready(self, seeded_db):
+        """A row written by the pre-review-01 confirm endpoint (schema
+        p03_0006: execution_ready set, no confirmation metadata — the
+        post-p03_0007 migrated shape) stays a historical record, never an
+        authoritative execution-ready window."""
+        client = _client(seeded_db)
+        factory = create_session_factory(database_url=seeded_db)
+        from api.app.modules.farm.models import Field as FarmField
+        from api.app.modules.signals.models import WorkWindowAssessment as Row
+
+        with factory() as session:
+            field = session.scalar(_sa_select(FarmField).where(FarmField.ref == "F1"))
+            soon = dt.datetime.now(dt.UTC)
+            legacy = Row(
+                id="legacy-window-0001",
+                org_id=field.owner_org_id,
+                field_id=field.id,
+                rule_id="DEMO_R1",
+                rule_version=1,
+                slot_start_at=soon + dt.timedelta(hours=1),
+                slot_end_at=soon + dt.timedelta(hours=2),
+                result="ELIGIBLE",
+                reasons_json='["USER_CONFIRMED_WINDOW"]',
+                provenance="USER_CONFIRMED",
+                signal_state="FRESH",
+                readiness_status="READY",
+                hard_closures_json="[]",
+                assumed_inputs_json="{}",
+                execution_ready=True,  # the old endpoint's blind flag
+                confirmed_by_user_id=None,
+                confirmed_at=None,
+                confirmed_from_assessment_id=None,
+                origin="DERIVED",
+                demo=True,
+            )
+            session.add(legacy)
+            session.commit()
+
+        rows = [w for w in _latest_windows(client, "F1") if w["id"] == "legacy-window-0001"]
+        assert rows, "the legacy row remains a readable historical record"
+        assert rows[0]["execution_ready"] is False
+        assert "incomplete_confirmation_provenance" in rows[0]["eligibility_reasons"]
+
+        # Direct assertion on the shared check P04 will consume.
+        from api.app.modules.signals.eligibility import (
+            effective_window_eligibility,
+        )
+
+        with factory() as session:
+            row = session.get(Row, "legacy-window-0001")
+            out = effective_window_eligibility(
+                row, now=dt.datetime.now(dt.UTC), mode="SYNTHETIC", signal_origin=None
+            )
+        assert out["execution_ready"] is False
+        assert "incomplete_confirmation_provenance" in out["reasons"]
+
+
+class TestReview02Task3ModeEvidence:
+    """Operational evidence follows the configured mode; historical data
+    stays visible; the UNAVAILABLE mode grants nothing."""
+
+    def _confirm_valid_window(self, client):
+        _refresh(client)
+        ready = client.post(
+            "/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"}
+        )
+        assert ready.status_code == 200, ready.text[:300]
+        _evaluate(client, field_ref="F1", slot_minutes=30)
+        candidate = [
+            w
+            for w in _latest_windows(client, "F1")
+            if w["provenance"] == "FORECAST_CANDIDATE"
+            and w["result"] == "ELIGIBLE"
+            and not w["stale"]
+            and not w["expired"]
+        ][0]
+        res = client.post(
+            "/api/v1/signals/windows/confirm",
+            json={
+                "assessment_id": candidate["id"],
+                "expected_state_version": candidate["state_version"],
+            },
+        )
+        assert res.status_code == 200, res.text[:400]
+        return res.json()
+
+    def test_synthetic_confirmation_not_ready_under_public_mode(self, seeded_db):
+        owner = _client(seeded_db)  # SYNTHETIC mode
+        confirmed = self._confirm_valid_window(owner)
+        assert confirmed["execution_ready"] is True
+
+        # Reopen the SAME database under PUBLIC mode.
+        public_client = _client(seeded_db, signals_mode="PUBLIC")
+        rows = [w for w in _latest_windows(public_client, "F1") if w["id"] == confirmed["id"]]
+        assert rows, "the historical confirmation remains traceable"
+        assert rows[0]["confirmed_from_assessment_id"] == confirmed["confirmed_from_assessment_id"]
+        assert rows[0]["confirmed_at"] == confirmed["confirmed_at"]
+        # ...but synthetic evidence is not public operational readiness.
+        assert rows[0]["execution_ready"] is False
+        assert any(
+            "signal_origin_incompatible_with_mode" in r for r in rows[0]["eligibility_reasons"]
+        )
+
+    def test_unavailable_mode_cached_visible_but_no_eligibility(self, seeded_db):
+        owner = _client(seeded_db)  # SYNTHETIC: refresh leaves a cached signal
+        _refresh(owner)
+        unavailable = _client(seeded_db, signals_mode="UNAVAILABLE")
+
+        # Cached data remains visible with honest source and provenance.
+        current = unavailable.get("/api/v1/signals/current").json()
+        assert current["mode"] == "UNAVAILABLE"
+        items = [i for i in current["items"] if "state" in i]
+        assert items
+        assert all(i["source"] == "AgentCraft synthetic demo" for i in items)
+        assert all(i["origin"] == "SYNTHETIC" for i in items)
+
+        # But it grants no operational eligibility: every slot UNKNOWN.
+        ready = unavailable.post(
+            "/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"}
+        )
+        assert ready.status_code == 200
+        body = _evaluate(unavailable, field_ref="F1", slot_minutes=30)
+        assert not [g for g in body["slots"] if g["result"] == "ELIGIBLE"]
+        assert all(g["result"] == "UNKNOWN" for g in body["slots"])
+        assert any("SIGNAL_MISSING" in g["reasons"] for g in body["slots"])
+
+        # And nothing can be confirmed while the source is down: the
+        # eligible candidate produced under SYNTHETIC fails revalidation
+        # (no covering decision signal in UNAVAILABLE mode).
+        candidate = [
+            w
+            for w in _latest_windows(unavailable, "F1")
+            if w["provenance"] == "FORECAST_CANDIDATE"
+            and w["result"] == "ELIGIBLE"
+            and not w["stale"]
+            and not w["expired"]
+        ]
+        if candidate:
+            res = unavailable.post(
+                "/api/v1/signals/windows/confirm",
+                json={
+                    "assessment_id": candidate[0]["id"],
+                    "expected_state_version": candidate[0]["state_version"],
+                },
+            )
+            assert res.status_code == 422
+            assert res.json()["error"]["code"] == "confirmation_rejected"
+
+    def test_valid_public_origin_data_confirms_under_public_mode(self, seeded_db):
+        client = _client(seeded_db, signals_mode="PUBLIC")
+        now = clock.utcnow()
+        ingest = client.post(
+            "/api/v1/signals/public/ingest",
+            json={
+                "source_name": "ECCC manual download",
+                "license": "Open Government Licence – Canada",
+                "records": [
+                    {
+                        "variable": "precip_probability",
+                        "value": 0.20,
+                        "unit": "fraction",
+                        "issued_at": now.isoformat(),
+                        "valid_from": (now + dt.timedelta(hours=1)).isoformat(),
+                        "valid_to": (now + dt.timedelta(hours=2)).isoformat(),
+                    }
+                ],
+            },
+        )
+        assert ingest.status_code == 200, ingest.text[:400]
+        ready = client.post(
+            "/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"}
+        )
+        assert ready.status_code == 200
+        body = _evaluate(
+            client,
+            field_ref="F1",
+            slot_minutes=30,
+            window_start=(now + dt.timedelta(hours=1)).isoformat(),
+            window_end=(now + dt.timedelta(hours=2)).isoformat(),
+        )
+        assert [g for g in body["slots"] if g["result"] == "ELIGIBLE"]
+        candidate = [
+            w
+            for w in _latest_windows(client, "F1")
+            if w["provenance"] == "FORECAST_CANDIDATE"
+            and w["result"] == "ELIGIBLE"
+            and not w["stale"]
+            and not w["expired"]
+        ][0]
+        res = client.post(
+            "/api/v1/signals/windows/confirm",
+            json={
+                "assessment_id": candidate["id"],
+                "expected_state_version": candidate["state_version"],
+            },
+        )
+        assert res.status_code == 200, res.text[:400]
+        assert res.json()["execution_ready"] is True
+
+    def test_per_slot_covering_selection_spans_multiple_signals(self, seeded_db, owner):
+        """Two consecutive hourly signals: each slot is judged on the
+        sample that actually covers it (previously the second hour fell
+        STALE because only the latest signal was used)."""
+        ready = owner.post("/api/v1/signals/readiness", json={"field_ref": "F1", "status": "READY"})
+        assert ready.status_code == 200
+
+        # The synthetic adapter's timing is clock-derived: valid_from is
+        # the floored current hour, one hour of validity.
+        hour = clock.utcnow().replace(minute=0, second=0, microsecond=0)
+        _refresh(owner)  # signal valid [H, H+1)
+        clock.set_now(clock.utcnow() + dt.timedelta(hours=1))
+        _refresh(owner)  # signal valid [H+1, H+2)
+
+        body = _evaluate(
+            owner,
+            field_ref="F1",
+            slot_minutes=60,
+            window_start=hour.isoformat(),
+            window_end=(hour + dt.timedelta(hours=2)).isoformat(),
+        )
+        assert body["readiness_status"] == "READY"
+        # Adjacent identical slots group into ONE span covering both hours.
+        slots = body["slots"]
+        assert len(slots) == 1, slots
+        assert slots[0]["slot_start"] == hour.isoformat()
+        assert slots[0]["slot_end"] == (hour + dt.timedelta(hours=2)).isoformat()
+        assert slots[0]["result"] == "ELIGIBLE"
+        assert "SIGNAL_FRESH" in slots[0]["reasons"]
+        assert body["stored_count"] == 2
+
+        # Two stored rows, each citing the signal covering ITS OWN slot.
+        factory = create_session_factory(database_url=seeded_db)
+        from api.app.modules.farm.models import Field as FarmField
+        from api.app.modules.signals.models import WorkWindowAssessment as Row
+
+        with factory() as session:
+            field = session.scalar(_sa_select(FarmField).where(FarmField.ref == "F1"))
+            rows = list(
+                session.scalars(
+                    _sa_select(Row)
+                    .where(Row.field_id == field.id, Row.stale.is_(False))
+                    .order_by(Row.slot_start_at)
+                )
+            )
+            assert len(rows) == 2
+            assert rows[0].signal_id and rows[1].signal_id
+            assert rows[0].signal_id != rows[1].signal_id
+            for row in rows:
+                sig = session.get(WeatherSignal, row.signal_id)
+                assert sig is not None
+                # the cited signal fully covers that slot
+                assert sig.valid_from <= row.slot_start_at
+                assert row.slot_end_at <= sig.valid_to
+
+
+class TestReview02Task4EvaluationCutoff:
+    """The issued-at training cutoff through the real API."""
+
+    def _run(self, client, records, train_count=None, test_count=None):
+        payload = {"source": "records", "records": records}
+        if train_count is not None:
+            payload["train_count"] = train_count
+        if test_count is not None:
+            payload["test_count"] = test_count
+        return client.post("/api/v1/signals/evaluation/run", json=payload)
+
+    def test_counterexample_is_structured_insufficient_not_completed(self, seeded_db, owner):
+        # Train labels end 09-04; the holdout forecast was issued 09-03.
+        records = [
+            {
+                "event_time": f"2027-09-{d:02d}T14:00:00Z",
+                "issued_at": f"2027-09-{d:02d}T13:00:00Z",
+                "label": d % 2,
+            }
+            for d in range(1, 7)
+        ]
+        records[4]["issued_at"] = "2027-09-03T12:00:00Z"  # holdout issued early
+        res = self._run(owner, records, train_count=4, test_count=2)
+        assert res.status_code == 200, res.text[:400]
+        body = res.json()
+        assert body["status"] == "INSUFFICIENT_DATA"
+        assert body["invalid_split"] is True
+        assert "available before" in body["insufficient_reason"]
+        assert body["train_rate"] is None and body["brier"] is None
+
+    def test_valid_forecast_split_completes_with_cutoff_recorded(self, seeded_db, owner):
+        records = [
+            {
+                "event_time": f"2027-09-{d:02d}T14:00:00Z",
+                "issued_at": f"2027-09-{d:02d}T13:00:00Z",
+                "label": d % 2,
+            }
+            for d in range(1, 7)
+        ]
+        res = self._run(owner, records, train_count=4, test_count=2)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "COMPLETED"
+        assert body["split"]["label_cutoff"] < body["split"]["earliest_holdout_issued_at"]
+        assert body["split"]["leakage_free"] is True

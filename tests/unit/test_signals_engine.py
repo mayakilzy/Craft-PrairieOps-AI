@@ -688,3 +688,248 @@ class TestReview01EvaluationPartitions:
         assert out["split"]["train_until"] == "2027-09-04T14:00:00+00:00"
         assert out["split"]["holdout_from"] == "2027-09-05T14:00:00+00:00"
         assert out["split"]["disjoint"] is True
+
+
+# ----------------------------------------------------------- review-02 ----
+# Regression tests for the P03 review-02 corrective tasks.
+
+
+class TestReview02EligibilityMatrix:
+    """Task 3: the shared effective-eligibility check — the contract P04
+    will reuse instead of trusting the stored execution_ready flag."""
+
+    @staticmethod
+    def _row(
+        *,
+        provenance="USER_CONFIRMED",
+        result="ELIGIBLE",
+        execution_ready=True,
+        confirmed=True,
+        stale=False,
+        hours_ahead=2.0,
+    ):
+        from types import SimpleNamespace
+
+        end = dt.datetime.now(dt.UTC) + dt.timedelta(hours=hours_ahead)
+        return SimpleNamespace(
+            provenance=provenance,
+            result=result,
+            execution_ready=execution_ready,
+            confirmed_by_user_id="user-1" if confirmed else None,
+            confirmed_at=end - dt.timedelta(hours=1) if confirmed else None,
+            confirmed_from_assessment_id="src-1" if confirmed else None,
+            stale=stale,
+            stale_reason="readiness_changed" if stale else None,
+            slot_end_at=end,
+        )
+
+    def _check(self, row, mode, signal_origin=None):
+        from api.app.modules.signals.eligibility import effective_window_eligibility
+
+        return effective_window_eligibility(
+            row, now=dt.datetime.now(dt.UTC), mode=mode, signal_origin=signal_origin
+        )
+
+    def test_fully_valid_window_is_execution_ready(self):
+        out = self._check(self._row(), "SYNTHETIC", "SYNTHETIC")
+        assert out["execution_ready"] is True
+        assert out["reasons"] == []
+
+    def test_legacy_row_without_confirmation_provenance_never_ready(self):
+        # Pre-p03_0007 rows: the old endpoint set the flag blindly.
+        out = self._check(self._row(confirmed=False), "SYNTHETIC", "SYNTHETIC")
+        assert out["execution_ready"] is False
+        assert "incomplete_confirmation_provenance" in out["reasons"]
+
+    def test_synthetic_evidence_is_not_public_operational(self):
+        out = self._check(self._row(), "PUBLIC", "SYNTHETIC")
+        assert out["execution_ready"] is False
+        assert any("signal_origin_incompatible_with_mode" in r for r in out["reasons"])
+
+    def test_public_evidence_is_not_valid_under_synthetic_mode(self):
+        out = self._check(self._row(), "SYNTHETIC", "PUBLIC")
+        assert out["execution_ready"] is False
+
+    def test_unavailable_mode_grants_nothing(self):
+        out = self._check(self._row(), "UNAVAILABLE", "SYNTHETIC")
+        assert out["execution_ready"] is False
+        assert any("signal_origin_incompatible_with_mode" in r for r in out["reasons"])
+
+    def test_signalless_window_is_mode_independent(self):
+        # A readiness-only window does not rest on any source.
+        out = self._check(self._row(), "SYNTHETIC", None)
+        assert out["execution_ready"] is True
+        out = self._check(self._row(), "UNAVAILABLE", None)
+        assert out["execution_ready"] is True
+
+    def test_forecast_candidate_and_hypothetical_never_ready(self):
+        out = self._check(self._row(provenance="FORECAST_CANDIDATE"), "SYNTHETIC", "SYNTHETIC")
+        assert out["execution_ready"] is False
+        out = self._check(self._row(provenance="HYPOTHETICAL"), "SYNTHETIC", "SYNTHETIC")
+        assert out["execution_ready"] is False
+
+    def test_expired_and_stale_report_reasons(self):
+        out = self._check(self._row(hours_ahead=-1.0), "SYNTHETIC", "SYNTHETIC")
+        assert out["execution_ready"] is False
+        assert "expired" in out["reasons"]
+        out = self._check(self._row(stale=True), "SYNTHETIC", "SYNTHETIC")
+        assert out["execution_ready"] is False
+        assert any(r.startswith("stale:") for r in out["reasons"])
+
+
+class TestReview02PerSlotSelection:
+    """Task 3: the engine's signal_for_slot hook resolves a covering
+    sample per slot instead of forcing one signal onto the window."""
+
+    def _two_hour_signals(self):
+        base = _fixture_signal()
+        later = SignalSample(
+            precip_probability=0.20,
+            unit="fraction",
+            issued_at=base.issued_at + dt.timedelta(hours=1),
+            valid_from=base.valid_to,
+            valid_to=base.valid_to + dt.timedelta(hours=1),
+            expires_at=base.expires_at + dt.timedelta(hours=1),
+            source="synthetic fixture",
+        )
+        return base, later
+
+    def test_each_slot_uses_its_covering_signal(self):
+        first, later = self._two_hour_signals()
+        by_bounds = {
+            (first.valid_from, first.valid_to): first,
+            (later.valid_from, later.valid_to): later,
+        }
+
+        def selector(slot_start, slot_end):
+            return by_bounds.get((slot_start, slot_end))
+
+        results = evaluate_window(
+            window_start=first.valid_from,
+            window_end=later.valid_to,
+            slot_minutes=60,
+            now=CLOCK,
+            readiness_status="READY",
+            signal_for_slot=selector,
+            rule=_r1_rule(),
+        )
+        assert len(results) == 2
+        assert all(r.result == "ELIGIBLE" for r in results)
+        assert all(r.signal_state == SIGNAL_FRESH for r in results)
+
+    def test_uncovered_slot_falls_back_to_ambient_sample_as_stale(self):
+        first, later = self._two_hour_signals()
+        # Ambient cached sample covering NEITHER evaluated slot.
+        other = SignalSample(
+            precip_probability=0.20,
+            unit="fraction",
+            issued_at=first.issued_at - dt.timedelta(hours=2),
+            valid_from=first.valid_from - dt.timedelta(hours=1),
+            valid_to=first.valid_from,
+            expires_at=first.expires_at - dt.timedelta(hours=1),
+            source="synthetic fixture",
+        )
+
+        def selector(slot_start, slot_end):
+            # only the FIRST hour has a covering sample
+            return first if slot_start == first.valid_from else None
+
+        results = evaluate_window(
+            window_start=first.valid_from,
+            window_end=later.valid_to,
+            slot_minutes=60,
+            signal=other,  # ambient fallback: cached sample, no coverage
+            now=CLOCK,
+            readiness_status="READY",
+            signal_for_slot=selector,
+            rule=_r1_rule(),
+        )
+        assert results[0].result == "ELIGIBLE"
+        # Second slot: no covering sample; the ambient cache does not
+        # cover it → honestly STALE → UNKNOWN, never ELIGIBLE.
+        assert results[1].signal_state == SIGNAL_STALE
+        assert results[1].result == "UNKNOWN"
+
+
+class TestReview02IssuedCutoff:
+    """Task 4: training labels must be observable before the earliest
+    holdout forecast issuance — the review's counterexample is rejected."""
+
+    @staticmethod
+    def _records(times: list[str], issued: list[str]) -> list[dict]:
+        return [
+            {"event_time": t, "issued_at": i, "label": n % 2}
+            for n, (t, i) in enumerate(zip(times, issued, strict=True))
+        ]
+
+    def test_counterexample_rejected_for_explicit_counts(self):
+        # Train events end 09-04; the holdout forecast was issued 09-03 —
+        # the holdout 'forecast' could not have seen those labels.
+        records = self._records(
+            [
+                "2027-09-01T14:00:00Z",
+                "2027-09-02T14:00:00Z",
+                "2027-09-03T14:00:00Z",
+                "2027-09-04T14:00:00Z",
+                "2027-09-05T14:00:00Z",
+                "2027-09-06T14:00:00Z",
+            ],
+            [
+                "2027-09-01T13:00:00Z",
+                "2027-09-02T13:00:00Z",
+                "2027-09-03T13:00:00Z",
+                "2027-09-04T13:00:00Z",
+                "2027-09-03T12:00:00Z",  # holdout issued BEFORE train labels
+                "2027-09-06T13:00:00Z",
+            ],
+        )
+        with pytest.raises(evaluation.InvalidSplit, match="available before"):
+            evaluation.chronological_split(records, 4, 2)
+
+    def test_run_baseline_reports_issued_leakage_structured(self):
+        records = self._records(
+            [
+                "2027-09-01T14:00:00Z",
+                "2027-09-02T14:00:00Z",
+                "2027-09-03T14:00:00Z",
+                "2027-09-04T14:00:00Z",
+                "2027-09-05T14:00:00Z",
+                "2027-09-06T14:00:00Z",
+            ],
+            [
+                "2027-09-01T13:00:00Z",
+                "2027-09-02T13:00:00Z",
+                "2027-09-03T13:00:00Z",
+                "2027-09-04T13:00:00Z",
+                "2027-09-03T12:00:00Z",
+                "2027-09-06T13:00:00Z",
+            ],
+        )
+        out = evaluation.run_baseline(records, train_count=4, test_count=2)
+        assert out["status"] == "INSUFFICIENT_DATA"
+        assert out["invalid_split"] is True
+        assert "available before" in out["insufficient_reason"]
+        assert out["train_rate"] is None and out["brier"] is None
+
+    def test_default_split_never_permits_leakage(self):
+        # All forecasts issued up front: no default boundary can put the
+        # training labels before the earliest holdout issuance.
+        records = self._records(
+            [f"2027-09-{d:02d}T14:00:00Z" for d in range(2, 8)],
+            ["2027-09-01T00:00:00Z"] * 6,
+        )
+        with pytest.raises(evaluation.InvalidSplit, match="leakage"):
+            evaluation.chronological_split(records)
+
+    def test_valid_forecast_split_completes_with_cutoff_recorded(self):
+        # Same events, but every holdout forecast is issued AFTER the
+        # latest training label exists (issued on its own event day).
+        records = self._records(
+            [f"2027-09-{d:02d}T14:00:00Z" for d in range(1, 7)],
+            [f"2027-09-{d:02d}T13:00:00Z" for d in range(1, 7)],
+        )
+        out = evaluation.run_baseline(records, train_count=4, test_count=2)
+        assert out["status"] == "COMPLETED"
+        assert out["split"]["label_cutoff"] == "2027-09-04T14:00:00+00:00"
+        assert out["split"]["earliest_holdout_issued_at"] == "2027-09-05T13:00:00+00:00"
+        assert out["split"]["leakage_free"] is True
