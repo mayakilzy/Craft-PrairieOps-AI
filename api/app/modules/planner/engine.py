@@ -499,10 +499,13 @@ def _unmet_reasons(state: _State, task_id: str) -> list[str]:
 
 
 def _snapshot_totals(snapshot: dict, state: _State) -> dict:
-    by_task = {}
+    by_task: dict[str, float] = {}
     fulfilled = 0.0
     for a in state.assignments:
-        by_task[a["task_id"]] = round(by_task.get(a["task_id"], 0.0) + a["area_ac"], 2)
+        # Unrounded accumulation (pre-merge Maintenance D): reported
+        # totals are rounded for display only, never during accumulation,
+        # so over-completion cannot hide behind per-step rounding.
+        by_task[a["task_id"]] = by_task.get(a["task_id"], 0.0) + a["area_ac"]
         fulfilled += a["area_ac"]
     for tid in state.tasks:
         if tid not in by_task:
@@ -513,7 +516,7 @@ def _snapshot_totals(snapshot: dict, state: _State) -> dict:
         "fulfilled_ac": round(fulfilled, 2),
         "unmet_ac": round(unmet, 2),
         "weighted_fulfilled_ac": round(weighted, 2),
-        "by_task_ac": by_task,
+        "by_task_ac": {tid: round(area, 2) for tid, area in by_task.items()},
     }
 
 
@@ -574,14 +577,23 @@ def solve(
     baseline_state = greedy_baseline(snapshot, deadline)
     baseline_report = verify(snapshot, baseline_state.assignments)
     baseline_invalid_reasons: list[str] = []
+    baseline_invalid_diagnostics: dict | None = None
     if baseline_report["verified"]:
         baseline_state_incumbent = baseline_state
     else:
         # Safe verified fallback: schedule nothing, explain everything.
+        # The INVALID state is never exposed downstream as a valid
+        # baseline (pre-merge Maintenance D): the published `baseline`
+        # block is the verified fallback, and the invalid state's
+        # diagnostics are preserved SEPARATELY for analysis.
         baseline_invalid_reasons = [v["code"] for v in baseline_report["violations"]]
+        baseline_invalid_diagnostics = {
+            "verification": baseline_report,
+            "totals": _snapshot_totals(snapshot, baseline_state),
+        }
         baseline_state_incumbent = _State(snapshot)
 
-    baseline = _result_block(snapshot, baseline_state)
+    baseline = _result_block(snapshot, baseline_state_incumbent)
     baseline_tiers, baseline_signature = _objective(baseline_state_incumbent)
 
     current = baseline_state_incumbent
@@ -610,6 +622,12 @@ def solve(
                 improved = True
                 break
         iterations += 1
+        # Honest TIMEOUT (pre-merge Maintenance D): the deadline can
+        # expire inside the lazy generator (no further move yielded) or
+        # during reinsertion — the loop then ends normally with
+        # improved=False, which must still report TIMEOUT, not CONVERGED.
+        if deadline.exceeded():
+            status = "TIMEOUT"
         if status == "TIMEOUT" or not improved:
             if not improved and status != "TIMEOUT":
                 status = "CONVERGED"
@@ -649,6 +667,9 @@ def solve(
             "optimality_claimed": False,
             "baseline_invalid_reasons": baseline_invalid_reasons,
         },
+        # Separately preserved diagnostics of an invalid baseline — the
+        # `baseline` block itself is always a VERIFIED solution (Maintenance D).
+        "baseline_invalid_diagnostics": baseline_invalid_diagnostics,
         "execution_ready": improved_block["verification"]["execution_ready"],
         "blocking": improved_block["verification"]["blocking"],
     }

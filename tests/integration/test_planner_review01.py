@@ -476,18 +476,21 @@ class TestReview01FreshnessAndReplan:
         assert replan.status_code == 200, replan.text[:400]
         candidate = replan.json()
 
-        # 6. Completed acreage and elapsed slots are not rescheduled: F1
-        # has 40 ac left; slot 0 (elapsed, its window expired) is gone;
-        # slots 2–3 are the outage — only slot 1 remains schedulable.
-        assert candidate["totals"]["by_task_ac"]["F1"] == 40.0
+        # 6. Completed acreage and elapsed/STARTED slots are not
+        # rescheduled: F1 has 40 ac left; slot 0 is elapsed, slot 1 has
+        # STARTED (pre-merge Maintenance A: a started slot is never
+        # schedulable at full capacity) and slots 2–3 are the outage —
+        # nothing remains schedulable, which is the honest result.
+        assert candidate["totals"]["by_task_ac"]["F1"] == 0.0
         used_slots = {a["slot"] for a in candidate["assignments"]}
-        assert used_slots == {1}
-        assert candidate["totals"]["fulfilled_ac"] == 40.0
-        f2_unmet = next(u for u in candidate["unmet"] if u["task_id"] == "F2")
-        assert f2_unmet["unmet_ac"] == 80.0
+        assert used_slots == set()
+        assert candidate["totals"]["fulfilled_ac"] == 0.0
+        assert candidate["status"] == "NO_FEASIBLE_PLAN"
+        f1_unmet = next(u for u in candidate["unmet"] if u["task_id"] == "F1")
+        assert f1_unmet["unmet_ac"] == 40.0
 
         # 7. The live outage is respected: no work in slots 2–3 (and none
-        # in the elapsed slot 0 — see used_slots above).
+        # in the elapsed/started slots 0–1 — see used_slots above).
         assert not (used_slots & {2, 3})
 
         # 8. The original snapshot is byte-identical.
@@ -499,6 +502,7 @@ class TestReview01FreshnessAndReplan:
         assert fresh["outdated"] is False
         assert fresh["execution_ready"] is False  # unknowns still block
         assert "STORAGE_UNMODELED" in fresh["blocking"]
+        assert fresh["status"] == "NO_FEASIBLE_PLAN"
 
         # 10. Repeating the SAME replan never subtracts the recorded work
         # twice: the 40 ac are already in P02, nothing more comes off.
@@ -507,7 +511,11 @@ class TestReview01FreshnessAndReplan:
             json={"performed_ac": {"F1": 40.0}},
         )
         assert repeat.status_code == 200, repeat.text[:400]
-        assert repeat.json()["totals"]["by_task_ac"]["F1"] == 40.0
+        # F1's REMAINING work stays 40 ac (80 − 40 recorded − 0 rescheduled)
+        # — the recorded acreage is never subtracted a second time.
+        repeat_f1 = next(u for u in repeat.json()["unmet"] if u["task_id"] == "F1")
+        assert repeat_f1["unmet_ac"] == 40.0
+        assert repeat.json()["totals"]["unmet_ac"] == 120.0
 
     def test_scenario_changes_block_operational_readiness(self, seeded_db, owner):
         _confirm_windows(owner)

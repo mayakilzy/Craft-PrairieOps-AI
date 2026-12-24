@@ -47,6 +47,12 @@ class GenerateBody(PydModel):
     operation: str | None = PydField(default=None, max_length=32)
     travel_setup_minutes: float | None = PydField(default=None, ge=0)
     yield_t_per_ac: float | None = PydField(default=None, gt=0)
+    # Explicit, validated capacity inputs (pre-merge Maintenance C): the
+    # honest way to model per-slot haul throughput and confirmed usable
+    # (free) storage for operational planning. Omitted inputs stay
+    # unmodeled or carry the recorded nominal-capacity assumption.
+    haul_capacity_tonnes_per_slot: float | None = PydField(default=None, gt=0)
+    usable_storage_tonnes: float | None = PydField(default=None, gt=0)
     time_limit_s: float = PydField(default=DEFAULT_TIME_LIMIT_S, gt=0, le=60)
     max_iterations: int = PydField(default=DEFAULT_MAX_ITERATIONS, ge=1, le=100000)
 
@@ -62,6 +68,10 @@ class ReplanBody(PydModel):
     performed_ac: dict[str, float] = PydField(default_factory=dict)
     additional_machines: list[dict] = PydField(default_factory=list)
     additional_operators: list[dict] = PydField(default_factory=list)
+    # Explicit removal of the parent chain's hypothetical assumptions
+    # (pre-merge Maintenance B) — without it they are retained until
+    # resolved, so a scenario chain never silently becomes operational.
+    discard_scenario_changes: bool = False
     time_limit_s: float = PydField(default=DEFAULT_TIME_LIMIT_S, gt=0, le=60)
     max_iterations: int = PydField(default=DEFAULT_MAX_ITERATIONS, ge=1, le=100000)
 
@@ -130,6 +140,7 @@ def _plan_row(
         out["assumptions"] = snapshot_json.get("assumptions", {})
         out["provenance"] = snapshot_json.get("provenance", {})
         out["skipped_tasks"] = snapshot_json.get("skipped_tasks", [])
+        out["reconciliation"] = snapshot_json.get("reconciliation")
         out["baseline_summary"] = {
             "totals": result["baseline"]["totals"],
             "unmet": result["baseline"]["unmet"],
@@ -211,7 +222,12 @@ def _refresh_outdated(
     if plan.outdated:
         return [plan.outdated_reason or "outdated"]
     snapshot_json = json.loads(snap.snapshot_json)
-    reasons = detect_outdated(session, snapshot_json, signals_mode=signals_mode)
+    # Elapsed-time detection is tied to the plan's own scheduled slots
+    # (pre-merge Maintenance A), not to an unrelated clock boundary.
+    scheduled_slots = [a.get("slot") for a in json.loads(plan.result_json).get("assignments", [])]
+    reasons = detect_outdated(
+        session, snapshot_json, signals_mode=signals_mode, scheduled_slots=scheduled_slots
+    )
     if reasons:
         plan.outdated = True
         plan.outdated_reason = "; ".join(reasons)[:200]
@@ -254,6 +270,8 @@ def generate_plan(
                     operation=body.operation,
                     travel_setup_minutes=body.travel_setup_minutes,
                     yield_t_per_ac=body.yield_t_per_ac,
+                    usable_storage_tonnes=body.usable_storage_tonnes,
+                    haul_capacity_tonnes_per_slot=body.haul_capacity_tonnes_per_slot,
                 )
             except SnapshotInvalid as exc:
                 raise _invalid(exc) from None
@@ -394,7 +412,8 @@ def replan_plan(
         plan, snap = _load_plan(session, ctx.org.id, plan_id)
         original_snapshot = json.loads(snap.snapshot_json)
         changes = body.model_dump(exclude={"time_limit_s", "max_iterations"})
-        if not any(changes.values()):
+        discard_scenario = bool(changes.pop("discard_scenario_changes", False))
+        if not any(changes.values()) and not discard_scenario:
             raise ApiError(
                 422,
                 "invalid_input",
@@ -403,15 +422,19 @@ def replan_plan(
             )
         try:
             if original_snapshot.get("source") == "FARM_DATA":
-                # Review-01 Task 4: reconcile with the LIVE farm — current
-                # P02 remaining acreage and availability, revalidated P03
-                # windows, elapsed slots excluded; performed acreage that
-                # P02 already recorded is never subtracted twice.
+                # Review-01 Task 4 + pre-merge Maintenance B: reconcile
+                # with the LIVE farm — current P02 remaining acreage and
+                # availability, revalidated P03 windows, started/elapsed
+                # slots excluded; performed acreage P02 already recorded
+                # is never subtracted twice; the parent chain's unresolved
+                # outages and hypothetical assumptions are carried (or
+                # explicitly discarded).
                 fork = reconcile_with_live(
                     session,
                     original_snapshot,
                     changes,
                     signals_mode=settings.signals_mode,
+                    discard_scenario_changes=discard_scenario,
                 )
             else:
                 # CASE scenarios (reference fixtures, what-if analysis)

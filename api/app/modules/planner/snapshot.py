@@ -472,6 +472,8 @@ def build_farm_snapshot(
     yield_t_per_ac: Any = None,
     now: dt.datetime | None = None,
     allow_elapsed: bool = False,
+    usable_storage_tonnes: Any = None,
+    haul_capacity_tonnes_per_slot: Any = None,
 ) -> dict:
     """Capture the live P02 farm data + P03 window contract into one
     immutable snapshot (execution-oriented: only effectively
@@ -690,6 +692,14 @@ def build_farm_snapshot(
         task_windows = effective_windows.get(t.field_id, [])
         eligible: set[int] = set()
         for s in slots:
+            # Explicit temporal guard (pre-merge Maintenance A): a slot
+            # that has already STARTED is never schedulable, even when its
+            # confirmed window is still technically valid — a started
+            # slot cannot be executed at its original full capacity.
+            # Excluding the started slot entirely is the accepted P04
+            # policy; CASE replay keeps its explicitly historical timeline.
+            if s["start"] < now:
+                continue
             inside_task_bounds = (
                 t.window_start_at is None or as_utc(t.window_start_at) <= s["start"]
             ) and (t.window_end_at is None or s["end"] <= as_utc(t.window_end_at))
@@ -735,7 +745,14 @@ def build_farm_snapshot(
         "yield_t_per_ac": yield_t_per_ac,
     }
     storage_interpretation = "UNMODELED"
-    if storage_rows and yield_t_per_ac is not None:
+    if usable_storage_tonnes is not None:
+        # Explicit confirmed usable (free) storage — supplied by an
+        # authorized caller who knows the current occupancy (Maintenance C).
+        constraints_supplied["storage_capacity_tonnes"] = _positive(
+            usable_storage_tonnes, "usable_storage_tonnes"
+        )
+        storage_interpretation = "explicitly supplied usable (free) storage capacity"
+    elif storage_rows and yield_t_per_ac is not None:
         storage_total = sum(float(r.capacity_tonnes) for r in storage_rows if r.kind == "STORAGE")
         if storage_total > 0:
             # Nominal recorded tonnage is used as the usable budget only as
@@ -746,6 +763,17 @@ def build_farm_snapshot(
                 "nominal recorded STORAGE tonnage treated as free capacity "
                 "(explicit assumption — occupied tonnage is not tracked)"
             )
+    haul_interpretation = (
+        "UNMODELED — TRANSPORT vehicle capacity is not per-slot throughput; "
+        "supply haul_capacity_tonnes_per_slot explicitly to model it"
+    )
+    if haul_capacity_tonnes_per_slot is not None:
+        # Explicit per-slot haul throughput — the validated way to model
+        # transport for operational planning (Maintenance C).
+        constraints_supplied["haul_capacity_tonnes_per_slot"] = _positive(
+            haul_capacity_tonnes_per_slot, "haul_capacity_tonnes_per_slot"
+        )
+        haul_interpretation = "explicitly supplied per-slot haul throughput"
     # TRANSPORT vehicle capacity is NOT per-slot throughput: the haul
     # constraint stays unmodeled unless explicitly supplied (Task 3).
     unknowns, assumptions = _constraint_inputs(
@@ -754,10 +782,7 @@ def build_farm_snapshot(
         assumptions={
             "source": "farm data capture",
             "storage_interpretation": storage_interpretation,
-            "haul_interpretation": (
-                "UNMODELED — TRANSPORT vehicle capacity is not per-slot throughput; "
-                "supply haul_capacity_tonnes_per_slot explicitly to model it"
-            ),
+            "haul_interpretation": haul_interpretation,
         },
     )
 
@@ -798,6 +823,8 @@ def build_farm_snapshot(
                 "operation": operation,
                 "travel_setup_minutes": travel_setup_minutes,
                 "yield_t_per_ac": yield_t_per_ac,
+                "usable_storage_tonnes": usable_storage_tonnes,
+                "haul_capacity_tonnes_per_slot": haul_capacity_tonnes_per_slot,
                 "allow_elapsed": allow_elapsed,
             },
             "input_fingerprint": _fingerprint_components(

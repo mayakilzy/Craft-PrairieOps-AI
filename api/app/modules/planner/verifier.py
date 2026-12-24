@@ -227,7 +227,10 @@ def verify(snapshot: dict, assignments: list[dict]) -> dict:
                     },
                 )
             )
-        per_task_area[task["id"]] = round(per_task_area[task["id"]] + area, 2)
+        # Unrounded accumulation (pre-merge Maintenance D): rounding after
+        # each assignment could conceal over-completion; the totals are
+        # compared exactly (assignments themselves are 2-decimal).
+        per_task_area[task["id"]] += area
         # Operator time: the full slot plus setup share (conservative).
         operator_minutes[operator["id"]] = (
             operator_minutes.get(operator["id"], 0.0)

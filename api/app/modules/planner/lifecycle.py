@@ -290,7 +290,12 @@ def diff_plans(previous: dict, candidate: dict) -> dict:
 
 
 def detect_outdated(
-    session, snapshot: dict, *, signals_mode: str, now: dt.datetime | None = None
+    session,
+    snapshot: dict,
+    *,
+    signals_mode: str,
+    now: dt.datetime | None = None,
+    scheduled_slots: list[int] | None = None,
 ) -> list[str]:
     """Compact freshness check for FARM_DATA snapshots (review-01 Task 4).
 
@@ -345,13 +350,21 @@ def detect_outdated(
             if component in recaptured and recaptured[component] != digest:
                 reasons.append(f"planning_inputs_changed:{component}")
 
-    # Elapsed scheduled slots (Task 4): the plan is time-fresh only until
-    # the end of the slot containing its capture time.
-    fresh_until = snapshot.get("provenance", {}).get("fresh_until")
-    if fresh_until and now >= as_utc(
-        dt.datetime.fromisoformat(str(fresh_until).replace("Z", "+00:00"))
-    ):
+    # Elapsed time (pre-merge Maintenance A): tied to the plan's OWN
+    # horizon and its scheduled slots, not to an unrelated clock
+    # boundary. A plan goes time-outdated when a slot WITH SCHEDULED WORK
+    # has started (it can no longer be executed at its original full
+    # capacity), or when the whole horizon has elapsed. A future plan
+    # whose early slots carry no work is not expired merely because the
+    # wall clock crossed a boundary.
+    from .snapshot import slot_bounds as _slot_bounds
+
+    bounds = _slot_bounds(snapshot)
+    scheduled = [s for s in (scheduled_slots or []) if isinstance(s, int) and 0 <= s < len(bounds)]
+    if scheduled and now >= min(bounds[s]["start"] for s in scheduled):
         reasons.append("elapsed_scheduled_slots")
+    if now >= bounds[-1]["end"]:
+        reasons.append("horizon_elapsed")
     if snapshot.get("provenance", {}).get("signals_mode") not in (None, signals_mode):
         reasons.append(
             f"signals_mode:changed({snapshot['provenance']['signals_mode']}->{signals_mode})"
@@ -381,6 +394,8 @@ def _recapture(session, snapshot: dict, *, signals_mode: str, now: dt.datetime) 
         operation=params.get("operation"),
         travel_setup_minutes=params.get("travel_setup_minutes"),
         yield_t_per_ac=params.get("yield_t_per_ac"),
+        usable_storage_tonnes=params.get("usable_storage_tonnes"),
+        haul_capacity_tonnes_per_slot=params.get("haul_capacity_tonnes_per_slot"),
         now=now,
         allow_elapsed=True,
     )
@@ -393,6 +408,7 @@ def reconcile_with_live(
     *,
     signals_mode: str,
     now: dt.datetime | None = None,
+    discard_scenario_changes: bool = False,
 ) -> dict:
     """Build a replan candidate for a FARM_DATA parent by RECONCILING the
     live farm state instead of blindly forking the stale snapshot
@@ -423,66 +439,115 @@ def reconcile_with_live(
         )
     live = json.loads(json.dumps(live))  # the recapture is already a copy
 
-    # Performed-work accounting: subtract only what P02 has NOT already
-    # recorded since the parent (no double subtraction; no ignoring).
+    # Performed-work accounting across the replan CHAIN (pre-merge
+    # Maintenance B): the parent's still-unrecorded manual reduction is
+    # carried forward, so a fresh recapture can never resurrect excluded
+    # work, while anything P02 has since recorded resolves it first —
+    # no double subtraction, no ignored completion.
     parent_tasks = {t["id"]: t for t in parent_snapshot.get("tasks", [])}
+    parent_rec = parent_snapshot.get("reconciliation", {}) or {}
+    parent_pending = {
+        tid: round(float((entry or {}).get("newly_subtracted_ac") or 0.0), 2)
+        for tid, entry in (parent_rec.get("performed_ac") or {}).items()
+    }
     performed = changes.get("performed_ac") or {}
     if not isinstance(performed, dict):
         raise SnapshotInvalid("performed_ac must be an object of task ids to acres")
+    # Unknown task references are rejected; references to tasks that no
+    # longer exist as schedulable work are explicitly accounted.
+    known_refs = {t["id"] for t in live["tasks"]} | set(parent_tasks)
+    for ref in performed:
+        if ref not in known_refs:
+            raise SnapshotInvalid("performed_ac references an unknown task", {"task_id": str(ref)})
+    live_task_ids = {t["id"] for t in live["tasks"]}
+    accounted_refs: list[dict] = [
+        {
+            "task_id": ref,
+            "note": "task no longer schedulable (completed or removed); "
+            "supplied work explicitly accounted, nothing to subtract",
+            "supplied_ac": performed[ref],
+        }
+        for ref in performed
+        if ref in parent_tasks and ref not in live_task_ids
+    ]
     reconciliation = {"performed_ac": {}}
     for task in live["tasks"]:
         parent = parent_tasks.get(task["id"])
         supplied = performed.get(task["id"])
+        pending_prev = parent_pending.get(task["id"], 0.0)
         if parent is None:
             continue
-        recorded_since = round(max(0.0, parent["remaining_area_ac"] - task["remaining_area_ac"]), 2)
         if supplied is not None:
             supplied = round(_positive(supplied, f"performed_ac for {task['id']}"), 2)
-            additional = round(max(0.0, supplied - recorded_since), 2)
-            if additional > task["remaining_area_ac"]:
-                raise SnapshotInvalid(
-                    f"performed work exceeds the remaining acreage of {task['id']}",
-                    {
-                        "task_id": task["id"],
-                        "performed_ac": supplied,
-                        "already_recorded_ac": recorded_since,
-                        "remaining_ac": task["remaining_area_ac"],
-                    },
-                )
+        # Unrecorded-manual-work algebra across the chain (Maintenance B):
+        # the parent candidate's remaining already had its manual part
+        # subtracted, so the live remaining at the parent time is
+        # candidate + pending. P02 recordings since then resolve the
+        # carried claim first; whatever P02 has NOT recorded is still
+        # claimed manual work and must not be resurrected by the recapture.
+        live_at_parent = round(parent["remaining_area_ac"] + pending_prev, 2)
+        recorded_since = round(max(0.0, live_at_parent - task["remaining_area_ac"]), 2)
+        claim = pending_prev if supplied is None else max(pending_prev, supplied)
+        additional = round(min(max(0.0, claim - recorded_since), task["remaining_area_ac"]), 2)
+        if supplied is not None or pending_prev > 0 or recorded_since > 0:
             task["remaining_area_ac"] = round(task["remaining_area_ac"] - additional, 2)
             reconciliation["performed_ac"][task["id"]] = {
                 "supplied_ac": supplied,
-                "already_recorded_in_p02_ac": recorded_since,
+                "carried_pending_ac": pending_prev,
+                "p02_recorded_since_candidate_ac": recorded_since,
                 "newly_subtracted_ac": additional,
-            }
-        elif recorded_since > 0:
-            reconciliation["performed_ac"][task["id"]] = {
-                "supplied_ac": None,
-                "already_recorded_in_p02_ac": recorded_since,
-                "newly_subtracted_ac": 0.0,
             }
 
     # The fork record must exist before the typed-change appliers run
     # (they record their changes into it).
     live["fork"] = {"parent_changes": {}, "note": "candidate replan reconciled with the live farm"}
+    # Maintenance B: carry the parent chain's UNRESOLVED real changes —
+    # outages/unavailability that P02 does not reflect yet must not be
+    # silently restored by the recapture.
+    unresolved_machines, unresolved_operators = _unresolved_real_changes(parent_snapshot, live)
+    carried_real: list[str] = []
+    if unresolved_machines:
+        _apply_machine_outages(live, unresolved_machines)
+        carried_real.append(f"machine_outages:{len(unresolved_machines)}")
+    if unresolved_operators:
+        _apply_operator_unavailable(live, unresolved_operators)
+        carried_real.append(f"operator_unavailable:{len(unresolved_operators)}")
+
+    # Hypothetical assumptions are retained until explicitly resolved or
+    # removed (Maintenance B): unless the caller explicitly discards them,
+    # a parent scenario's typed hypothetical changes keep applying, so a
+    # scenario chain can never silently convert into an operational plan.
+    parent_changes = parent_snapshot.get("fork", {}).get("parent_changes", {}) or {}
+    parent_scenario = list(parent_snapshot.get("provenance", {}).get("scenario_assumptions") or [])
+    effective = {k: v for k, v in changes.items() if v}
+    if not discard_scenario_changes:
+        for key in HYPOTHETICAL_CHANGES:
+            if key not in effective and parent_changes.get(key):
+                effective[key] = parent_changes[key]
     # Apply typed changes on the recaptured live snapshot. Real changes
     # land directly; hypothetical changes are tracked as scenario
     # assumptions (they never grant operational readiness).
     scenario: list[str] = []
-    _apply_machine_outages(live, changes.get("machine_outages") or [])
-    _apply_operator_unavailable(live, changes.get("operator_unavailable") or [])
-    if changes.get("readiness_changes"):
-        _apply_readiness_changes(live, changes["readiness_changes"])
+    _apply_machine_outages(live, effective.get("machine_outages") or [])
+    _apply_operator_unavailable(live, effective.get("operator_unavailable") or [])
+    if effective.get("readiness_changes"):
+        _apply_readiness_changes(live, effective["readiness_changes"])
         scenario.append("readiness_changes")
-    if changes.get("window_changes"):
-        _apply_window_changes(live, changes["window_changes"])
+    if effective.get("window_changes"):
+        _apply_window_changes(live, effective["window_changes"])
         scenario.append("window_changes")
-    if changes.get("additional_machines"):
-        _apply_additional_machines(live, changes["additional_machines"])
+    if effective.get("additional_machines"):
+        _apply_additional_machines(live, effective["additional_machines"])
         scenario.append("additional_machines")
-    if changes.get("additional_operators"):
-        _apply_additional_operators(live, changes["additional_operators"])
+    if effective.get("additional_operators"):
+        _apply_additional_operators(live, effective["additional_operators"])
         scenario.append("additional_operators")
+    if not discard_scenario_changes:
+        scenario.extend(parent_scenario)
+    if effective.get("window_changes"):
+        # Maintenance A: a hypothetical window override cannot resurrect a
+        # slot that has already started.
+        _clip_started_slots(live, now)
 
     if scenario:
         live["provenance"]["scenario_assumptions"] = sorted(set(scenario))
@@ -490,7 +555,61 @@ def reconcile_with_live(
         **reconciliation,
         "as_of": now.isoformat(),
         "parent_snapshot_id": parent_snapshot.get("provenance", {}).get("parent_snapshot_id"),
-        "note": "reconciled against live P02/P03 state; elapsed slots excluded by window expiry",
+        "carried_unresolved_changes": carried_real,
+        "accounted_task_refs": accounted_refs,
+        "scenario_discarded": bool(discard_scenario_changes),
+        "note": "reconciled against live P02/P03 state; started/elapsed slots excluded",
     }
-    live["fork"]["parent_changes"] = {k: v for k, v in changes.items() if v}
+    live["fork"]["parent_changes"] = effective
     return live
+
+
+def _clip_started_slots(snapshot: dict, now: dt.datetime) -> None:
+    """Temporal guard for explicit window overrides (Maintenance A): a
+    slot that has already started is never eligible, even when a
+    hypothetical override lists it. CASE replay keeps its explicitly
+    historical timeline and never passes through here."""
+    from .snapshot import slot_bounds
+
+    bounds = slot_bounds(snapshot)
+    for task in snapshot["tasks"]:
+        task["eligible_slots"] = [s for s in task["eligible_slots"] if bounds[s]["start"] >= now]
+
+
+def _unresolved_real_changes(parent_snapshot: dict, live: dict) -> tuple[list, list]:
+    """Real typed changes from the parent replan chain that the live P02
+    recapture does NOT reflect yet (Maintenance B). An outage recorded
+    only in the parent's fork record would otherwise be silently
+    resurrected by a fresh recapture; once P02 carries the availability
+    record, the recapture already excludes those slots and nothing is
+    carried."""
+    parent_changes = parent_snapshot.get("fork", {}).get("parent_changes", {}) or {}
+    machines_by_id = {m["id"]: m for m in live.get("machines", [])}
+    operators_by_id = {o["id"]: o for o in live.get("operators", [])}
+    disruptions: dict[tuple[str, str], set[int]] = {}
+    for d in live.get("disruptions", []):
+        disruptions.setdefault((d["resource_type"], d["ref"]), set()).update(d["slots"])
+
+    def _reflects(resource_type: str, ref: str, slots: list) -> bool:
+        pool = machines_by_id if resource_type == "MACHINE" else operators_by_id
+        row = pool.get(ref)
+        if row is None or not slots:
+            return True  # gone or empty: nothing to carry
+        still_available = set(slots) & set(row.get("available_slots", []))
+        if not still_available:
+            return True  # already unavailable in every affected slot
+        return still_available <= disruptions.get((resource_type, ref), set())
+
+    unresolved_machines = [
+        o
+        for o in (parent_changes.get("machine_outages") or [])
+        if isinstance(o, dict)
+        and not _reflects("MACHINE", str(o.get("machine_id", "")), o.get("slots") or [])
+    ]
+    unresolved_operators = [
+        o
+        for o in (parent_changes.get("operator_unavailable") or [])
+        if isinstance(o, dict)
+        and not _reflects("OPERATOR", str(o.get("operator_id", "")), o.get("slots") or [])
+    ]
+    return unresolved_machines, unresolved_operators
